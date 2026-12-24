@@ -7,3 +7,5 @@ scratch/
 data/
 .venv/
 node_modules/
+tests/
+.github/
