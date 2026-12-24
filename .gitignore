@@ -37,4 +37,3 @@ config.json
 /bin/
 /release_assets/
 package-lock.json
-/tests
