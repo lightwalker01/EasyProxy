@@ -13,6 +13,7 @@ from services.proxy_shared import (
     binascii,
 )
 from services.secure_state import open_state, seal_state
+from utils.net_guard import reject_local_targets
 
 
 def _encode_dash_state(base_url: str, headers: dict, clearkey: str | None, **routing) -> str:
@@ -312,6 +313,9 @@ class HLSProxyDashMixin:
             return web.Response(
                 text="Missing key_url or static_key parameter", status=400
             )
+        blocked = reject_local_targets(key_url)
+        if blocked is not None:
+            return blocked
 
         session = None
         session_need_close = False
@@ -446,11 +450,11 @@ class HLSProxyDashMixin:
                         )
 
                         # Warn if key size is unexpected (AES-128 = 16 bytes)
-                        if len(key_data) != 16 and is_browser_key:
+                        if len(key_data) != 16:
                             logger.warning(
-                                f"Browser-backed AES key response is {len(key_data)} bytes (expected 16). "
-                                f"The CDN may have returned an error page instead of the key. "
-                                f"Session cookies may be missing."
+                                "AES key response is %d bytes (expected 16): the CDN may "
+                                "have returned an error page instead of the key.",
+                                len(key_data),
                             )
 
                         return web.Response(

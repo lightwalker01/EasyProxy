@@ -32,6 +32,7 @@ from services.proxy_shared import (
     safe_log_route,
 )
 import services.extractor_subtitles as extractor_subtitles
+from utils.net_guard import reject_local_targets
 
 
 _LEGACY_REDIRECT_CACHE: dict = {}
@@ -272,6 +273,9 @@ class HLSProxyManifestHandlerMixin:
 
             if not target_url:
                 return web.Response(text="Missing 'url' or 'd' parameter", status=400)
+            blocked = reject_local_targets(target_url, request.query.get("orig_url"))
+            if blocked is not None:
+                return blocked
 
             # Every new playback gets its own routing/session namespace. The
             # key is propagated into generated HLS/DASH URLs; stream requests

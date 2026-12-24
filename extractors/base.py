@@ -14,6 +14,7 @@ from config import (
     ALL_PROXY_ERRORS,
 )
 import config as _cfg
+from utils.net_guard import PublicTCPConnector
 
 logger = logging.getLogger(__name__)
 
@@ -172,7 +173,7 @@ class BaseExtractor:
                 if proxy:
                     connector = get_connector_for_proxy(proxy)
                 else:
-                    connector = TCPConnector(
+                    connector = PublicTCPConnector(
                         limit=0, 
                         limit_per_host=0, 
                         keepalive_timeout=15, 

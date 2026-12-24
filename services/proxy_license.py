@@ -2,16 +2,21 @@ import aiohttp
 from config import resolve_proxy_alias
 import services.proxy_shared as _shared
 from services.proxy_shared import (
+    api_guard,
     get_ssl_setting_for_url,
     logger,
     hex_to_b64url,
     parse_clearkey_params,
     web,
 )
+from utils.net_guard import reject_local_targets
+
+MAX_LICENSE_BODY = 100_000
 
 
 class HLSProxyLicenseHandlerMixin:
 
+    @api_guard
     async def handle_license_request(self, request):
         """✅ NUOVO: Gestisce le richieste di licenza DRM (ClearKey e Proxy)"""
         try:
@@ -54,6 +59,9 @@ class HLSProxyLicenseHandlerMixin:
             license_url = request.query.get("url")
             if not license_url:
                 return web.Response(text="Missing url parameter", status=400)
+            blocked = reject_local_targets(license_url)
+            if blocked is not None:
+                return blocked
 
             # aiohttp already decodes query parameters once.
             # Avoid unquoting again or embedded encoded URLs may break.
@@ -72,7 +80,9 @@ class HLSProxyLicenseHandlerMixin:
                 headers["Content-Type"] = request.headers.get("Content-Type")
 
             # Legge il body della richiesta (challenge DRM), max 100KB
-            body = await request.read(100000)
+            body = await request.read()
+            if len(body) > MAX_LICENSE_BODY:
+                return web.Response(text="License request too large", status=413)
 
             logger.info(f"🔐 Proxying License Request to: {license_url}")
 

@@ -6,6 +6,8 @@ import urllib.parse
 from aiohttp import ClientSession, ClientTimeout
 from typing import Iterator, List, Dict
 
+from utils.net_guard import BlockedTargetError, PublicTCPConnector, is_blocked
+
 logger = logging.getLogger(__name__)
 
 class PlaylistBuilder:
@@ -219,7 +221,9 @@ class PlaylistBuilder:
         lines = []
         try:
             timeout = ClientTimeout(total=30, connect=10)
-            async with ClientSession(timeout=timeout) as client:
+            if is_blocked(url):
+                raise BlockedTargetError("Target not allowed")
+            async with ClientSession(timeout=timeout, connector=PublicTCPConnector()) as client:
                 async with client.get(url, headers=headers) as response:
                     response.raise_for_status()
                     content = await response.text()

@@ -24,6 +24,7 @@ from yarl import URL
 from extractors.base import ExtractorError, RateLimitError
 from services.proxy_shared import seal_clearkey
 import services.extractor_subtitles as extractor_subtitles
+from utils.net_guard import reject_local_targets
 
 
 # Players retry the same URL in parallel while the registry hands out one
@@ -386,6 +387,11 @@ class HLSProxyExtractorHandlerMixin:
             except Exception:
                 # Non è Base64 o non è un URL valido, proseguiamo con l'originale
                 pass
+
+            blocked = reject_local_targets(url)
+            if blocked is not None:
+                failed = False
+                return blocked
 
             host_param = request.query.get("host")
             if _extract_backoff_active(url):
