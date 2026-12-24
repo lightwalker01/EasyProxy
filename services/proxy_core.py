@@ -3,6 +3,7 @@ import gc
 import gzip
 from contextlib import asynccontextmanager
 import hmac
+import io
 import logging
 import os
 import re
@@ -23,6 +24,7 @@ import services.wg_tunnels as wg_tunnels
 from services import ram
 from services.session_lifetime import retire_session
 from services.socks_bridge import close_socks_bridges
+from utils.net_guard import PublicTCPConnector
 
 import services.proxy_shared as _shared
 from services.proxy_shared import (
@@ -140,6 +142,18 @@ class _DrmSlot:
 
     async def __aexit__(self, *exc):
         await self.limiter.release(self.taken)
+
+
+MAX_UNWRAPPED_BYTES = 128 * 1024 * 1024
+
+
+def _gunzip(data: bytes) -> bytes:
+    """Come gzip.decompress, ma con un limite alla dimensione in uscita."""
+    with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+        output = stream.read(MAX_UNWRAPPED_BYTES + 1)
+    if len(output) > MAX_UNWRAPPED_BYTES:
+        raise ValueError("decompressed payload too large")
+    return output
 
 
 class HLSProxyCoreMixin:
@@ -1037,7 +1051,7 @@ class HLSProxyCoreMixin:
         if length <= 0 or idx + 12 + length > len(out):
             return None
         try:
-            ts = gzip.decompress(bytes(out[idx + 12 : idx + 12 + length]))
+            ts = _gunzip(bytes(out[idx + 12 : idx + 12 + length]))
         except Exception:
             return None
         if len(ts) > 188 and ts[0] == 0x47 and ts[188] == 0x47:
@@ -1092,7 +1106,7 @@ class HLSProxyCoreMixin:
                             gz = pay
                         if gz:
                             try:
-                                ts = gzip.decompress(gz)
+                                ts = _gunzip(gz)
                             except Exception:
                                 ts = None
                             if ts is not None and len(ts) > 188 and ts[0] == 0x47 and ts[188] == 0x47:
@@ -1130,7 +1144,7 @@ class HLSProxyCoreMixin:
                     gz = pay
                 if gz:
                     try:
-                        ts = gzip.decompress(gz)
+                        ts = _gunzip(gz)
                     except Exception:
                         ts = None
                     if ts is not None and len(ts) > 188 and ts[0] == 0x47 and ts[188] == 0x47:
@@ -1148,7 +1162,7 @@ class HLSProxyCoreMixin:
         tsgz = content.find(b"TIKTIKTSGZ")
         if tsgz != -1:
             try:
-                ts = gzip.decompress(content[tsgz + len(b"TIKTIKTSGZ"):])
+                ts = _gunzip(content[tsgz + len(b"TIKTIKTSGZ"):])
             except Exception:
                 ts = None
             if ts is not None and len(ts) > 188 and ts[0] == 0x47 and ts[188] == 0x47:
@@ -1312,7 +1326,7 @@ class HLSProxyCoreMixin:
             # IPv6 paths for direct CDN requests.
             if not prefer_default_family:
                 connector_kwargs["family"] = socket.AF_INET
-            connector = TCPConnector(**connector_kwargs)
+            connector = PublicTCPConnector(**connector_kwargs)
             session = aiohttp.ClientSession(
                 timeout=ClientTimeout(total=None, connect=30, sock_connect=30, sock_read=30),
                 connector=connector,
@@ -1533,7 +1547,7 @@ class HLSProxyCoreMixin:
                 }
                 if not prefer_default_family:
                     connector_kwargs["family"] = socket.AF_INET
-                connector = TCPConnector(**connector_kwargs)
+                connector = PublicTCPConnector(**connector_kwargs)
                 stream_session = ClientSession(
                     timeout=ClientTimeout(
                         total=None,
