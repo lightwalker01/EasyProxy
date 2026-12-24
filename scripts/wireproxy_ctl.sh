@@ -52,6 +52,9 @@ write_wireproxy_config() {
     endpoint=$(sed -n 's/^Endpoint = //p' "$WIREPROXY_CONFIG" | head -n 1)
     endpoint_host=${endpoint%:*}
     endpoint_port=${endpoint##*:}
+    case "$endpoint_port" in
+        ''|*[!0-9]*) echo "Invalid WireGuard endpoint port." >&2; return 1 ;;
+    esac
     if [ "$endpoint_host" = "engage.cloudflareclient.com" ]; then
         idx=0
         if [ -r "${TUNNEL_DIR}/warp_port_idx" ]; then
