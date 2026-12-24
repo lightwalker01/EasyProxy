@@ -21,6 +21,7 @@ import aiohttp
 
 from extractors.base import ExtractorError
 from extractors.node_runner import node_bin
+from utils.net_guard import register_internal
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,7 @@ async def ensure_bridge() -> str:
 
         _process = proc
         _base_url = f"http://127.0.0.1:{text.split()[1]}"
+        register_internal("127.0.0.1", int(text.split()[1]))
         logger.info("PPV: bridge ready at %s", _base_url)
         return _base_url
 

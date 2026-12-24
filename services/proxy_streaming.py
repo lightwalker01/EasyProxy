@@ -12,7 +12,9 @@ import config as _config
 from config import is_proxy_alive
 import services.proxy_shared as _shared
 import services.wg_tunnels as wg_tunnels
+from utils.net_guard import reject_local_targets
 from services.proxy_shared import (
+    api_guard,
     logger,
     web,
     yarl,
@@ -324,6 +326,7 @@ class HLSProxyStreamingMixin:
             return web.Response(body=blank, status=200, headers=headers)
         return web.Response(status=204, headers={"Access-Control-Allow-Origin": "*"})
 
+    @api_guard
     async def handle_ts_segment(self, request):
         """Gestisce richieste per segmenti .ts"""
         try:
@@ -347,6 +350,10 @@ class HLSProxyStreamingMixin:
                     segment_url = base_url
                 else:
                     segment_url = f"{base_url.rsplit('/', 1)[0]}/{segment_name}"
+
+            blocked = reject_local_targets(segment_url, request.query.get("orig_url"))
+            if blocked is not None:
+                return blocked
 
             logger.info(f"📦 Proxy Segment: {segment_name}")
 
@@ -2847,6 +2854,9 @@ class HLSProxyStreamingMixin:
 
         if not (url or init_url) or not key or not key_id:
             return web.Response(text="Missing url/init_url, key, or key_id", status=400)
+        blocked = reject_local_targets(url, init_url)
+        if blocked is not None:
+            return blocked
 
         if decrypt_segment is None:
             return web.Response(
