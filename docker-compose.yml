@@ -1,7 +1,7 @@
 services:
   easyproxy:
     build: .
-    image: ghcr.io/realbestia1/easyproxy:latest
+    image: ghcr.io/lightwalker01/easyproxy:latest
     container_name: easyproxy
     restart: unless-stopped
     shm_size: "2gb"

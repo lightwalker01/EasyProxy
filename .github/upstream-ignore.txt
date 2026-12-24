@@ -1,0 +1,5 @@
+# Commit dell'upstream valutati e scartati per il ramo `hardened`.
+# Il workflow "Sync upstream" non li elenca più.
+# Formato: hash (almeno 7 caratteri), poi un commento libero sul motivo.
+# Esempio:
+# 1a2b3c4 banner donazioni, non pertinente al fork

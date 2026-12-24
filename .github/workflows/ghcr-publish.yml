@@ -1,0 +1,131 @@
+# Pubblicazione dell'immagine Docker del fork
+#
+# Push su `hardened` (PR integrate):
+#   ghcr.io/lightwalker01/easyproxy:latest e :sha-xxxxxxx
+# Tag `v*-h*` (es. v2.15.18-h1): anche :v2.15.18-h1
+# Dopo ogni pubblicazione: pulizia del registro (ultime 5 immagini sha-*, più latest e rilasci).
+
+name: GHCR publish
+
+on:
+  push:
+    branches: [hardened]
+    tags: ['v*-h*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  IMAGE: ghcr.io/lightwalker01/easyproxy
+  PUBLISH: ${{ github.ref == 'refs/heads/hardened' || startsWith(github.ref, 'refs/tags/v') }}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write      # push su GHCR
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login a GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag e metadati
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short,prefix=sha-
+            type=ref,event=tag
+          labels: |
+            org.opencontainers.image.title=EasyProxy (fork hardened)
+            org.opencontainers.image.description=Fork personale di realbestia1/EasyProxy, a scopo didattico
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.base.name=docker.io/library/python:3.12-slim-bookworm
+
+      - name: Build (e push se pubblicazione)
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Un solo manifest per immagine, senza attestazioni allegate
+          provenance: false
+          sbom: false
+
+      - name: Riepilogo
+        if: always()
+        run: |
+          {
+            echo "## GHCR publish"
+            echo
+            if [ "${PUBLISH}" = "true" ]; then
+              echo "Immagine pubblicata (\`linux/amd64\`), digest \`${DIGEST}\`:"
+            else
+              echo "Solo build di collaudo, nessuna pubblicazione. Tag che verrebbero usati:"
+            fi
+            echo
+            echo '```'
+            echo "${TAGS}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+
+  cleanup:
+    needs: image
+    if: needs.image.result == 'success' && (github.ref == 'refs/heads/hardened' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write    # richiede il ruolo Admin del repository nelle impostazioni del pacchetto
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      OWNER: ${{ github.repository_owner }}
+      PACKAGE: easyproxy
+      KEEP: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Pulizia versioni GHCR
+        run: |
+          set -euo pipefail
+          gh api --paginate "/users/${OWNER}/packages/container/${PACKAGE}/versions" \
+            --jq '.[] | [.id, .created_at, (.metadata.container.tags | join(","))] | @tsv' > versions.tsv
+          echo "Versioni presenti: $(wc -l < versions.tsv)"
+          .github/scripts/ghcr-cleanup.sh versions.tsv | tee cleanup.log
+          {
+            echo "## Pulizia GHCR"
+            echo
+            echo '```'
+            cat cleanup.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

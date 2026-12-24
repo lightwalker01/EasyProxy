@@ -1,0 +1,141 @@
+# Sync con l'upstream
+#
+# Allinea `main` del fork all'upstream, solo in avanti (fast-forward), ed
+# elenca i commit upstream non ancora valutati per `hardened`.
+#
+# `main` si aggiorna con il secret UPSTREAM_SYNC_TOKEN (token personale del
+# proprietario): il token standard non può aggiornare i file dei workflow.
+
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: '41 23 * * *' # ogni giorno 23:41 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Solo verifica: calcola cosa farebbe, senza scrivere nulla'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: realbestia1/EasyProxy
+  UPSTREAM_BRANCH: main
+  MIRROR_BRANCH: main
+  TARGET_BRANCH: hardened
+  IGNORE_FILE: .github/upstream-ignore.txt
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Controllo prerequisiti
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::error::Secret UPSTREAM_SYNC_TOKEN mancante o vuoto"
+            exit 1
+          fi
+          {
+            echo "## Sync upstream"
+            echo
+            if [ "${DRY_RUN}" = "true" ]; then
+              echo "**Modalità verifica**: nessuna scrittura."
+            else
+              echo "**Modalità operativa**."
+            fi
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Checkout di hardened
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Recupero di main e upstream
+        run: |
+          set -euo pipefail
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags --filter=blob:none origin "+refs/heads/${MIRROR_BRANCH}:refs/remotes/origin/${MIRROR_BRANCH}"
+          git fetch --no-tags --filter=blob:none upstream "+refs/heads/${UPSTREAM_BRANCH}:refs/remotes/upstream/${UPSTREAM_BRANCH}"
+
+      - name: Allineamento di main
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          counts=$(git rev-list --left-right --count "origin/${MIRROR_BRANCH}...upstream/${UPSTREAM_BRANCH}")
+          behind=$(cut -f1 <<<"$counts")  # commit presenti solo in main
+          ahead=$(cut -f2 <<<"$counts")   # commit upstream mancanti in main
+          echo "Upstream avanti di ${ahead}, main con ${behind} commit propri"
+
+          if [ "${behind}" -gt 0 ]; then
+            echo "::error::${MIRROR_BRANCH} ha ${behind} commit che l'upstream non ha: allineamento solo in avanti impossibile. Intervento manuale richiesto."
+            echo "- **main**: ❌ \`${MIRROR_BRANCH}\` divergente (${behind} commit propri). Nessuna modifica." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ "${ahead}" -eq 0 ]; then
+            echo "- **main**: \`${MIRROR_BRANCH}\` già allineato." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "- **main**: \`${MIRROR_BRANCH}\` verrebbe avanzato di ${ahead} commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          result=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/merge-upstream" -f branch="${MIRROR_BRANCH}" --jq '.merge_type')
+          if [ "${result}" != "fast-forward" ]; then
+            echo "::error::merge-upstream ha risposto '${result}' invece di 'fast-forward'"
+            exit 1
+          fi
+          echo "- **main**: \`${MIRROR_BRANCH}\` avanzato di ${ahead} commit." >> "$GITHUB_STEP_SUMMARY"
+          git fetch --no-tags --filter=blob:none origin "+refs/heads/${MIRROR_BRANCH}:refs/remotes/origin/${MIRROR_BRANCH}"
+
+      - name: Commit upstream da valutare
+        run: |
+          set -euo pipefail
+          ignore=""
+          if [ -f "${IGNORE_FILE}" ]; then ignore=$(grep -oE '^[0-9a-f]{7,40}' "${IGNORE_FILE}" || true); fi
+
+          rows=""
+          count=0
+          # --cherry-pick esclude i commit già portati su hardened con cherry-pick
+          while IFS=$'\t' read -r sha date author subject; do
+            skip=false
+            for i in ${ignore}; do [[ "${sha}" == "${i}"* ]] && skip=true; done
+            "${skip}" && continue
+            count=$((count + 1))
+            if [ "${count}" -le 50 ]; then
+              rows+="| [\`${sha:0:7}\`](https://github.com/${UPSTREAM_REPO}/commit/${sha}) | ${date} | ${author} | ${subject//|/\\|} |"$'\n'
+            fi
+          done < <(git log --no-merges --cherry-pick --right-only --format=$'%H\t%ad\t%an\t%s' --date=short \
+                     "HEAD...upstream/${UPSTREAM_BRANCH}")
+
+          {
+            if [ "${count}" -eq 0 ]; then
+              echo "- **Da valutare**: nessun commit upstream da valutare."
+            else
+              echo "- **Da valutare**: ${count} commit upstream da valutare (più recenti in alto):"
+              echo
+              echo "| Commit | Data | Autore | Titolo |"
+              echo "| --- | --- | --- | --- |"
+              printf '%s' "${rows}"
+              if [ "${count}" -gt 50 ]; then echo "| … | | | altri $((count - 50)) |"; fi
+              echo
+              echo "Per scartarne uno in modo definitivo, aggiungerne l'hash a \`${IGNORE_FILE}\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,127 @@
+# Controlli automatici sui rami di lavoro e sulle PR verso `hardened`:
+#   - errori Python certi, sintassi dei runner Node e degli script, test
+#   - build dell'immagine Docker, avvio del container e controllo di /health
+# Nessuna pubblicazione: l'immagine resta sul runner.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [hardened]
+  push:
+    branches: ['fix/**', 'feat/**', 'chore/**', 'ci/**', 'refactor/**', 'test/**']
+    paths-ignore: ['**/*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Controlli e test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12' # come l'immagine base del Dockerfile
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26 # come il Dockerfile
+
+      - name: Installazione dipendenze
+        run: pip install -r requirements.txt ruff==0.17.8 pytest==9.2.0
+
+      - name: Sintassi ed errori certi
+        run: |
+          ruff check --isolated --select E9,F63,F7,F82 .
+          for f in scripts/*.mjs; do node --check "$f"; done
+          bash -n entrypoint.sh
+          sh -n scripts/wireproxy_ctl.sh
+
+      - name: Test
+        run: |
+          if [ -d tests ]; then python -m pytest -q tests; else echo "Nessun test in questo ramo"; fi
+        env:
+          CONFIG_DIR: ${{ runner.temp }}/easyproxy
+
+  docker:
+    name: Docker build e avvio
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      IMAGE: easyproxy:ci
+      PORT: 7860
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build immagine
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=ci
+          cache-to: type=gha,mode=max,scope=ci
+
+      - name: Avvio e controllo di /health
+        run: |
+          set -euo pipefail
+          docker run -d --name easyproxy -p "${PORT}:7860" \
+            -e API_PASSWORD=ci-api -e ADMIN_PASSWORD=ci-admin "${IMAGE}"
+          start=$(date +%s)
+          code=000
+          for _ in $(seq 1 60); do
+            code=$(curl -s -o health.json -w '%{http_code}' "http://127.0.0.1:${PORT}/health" || true)
+            [ "${code}" = "200" ] && break
+            if [ "$(docker inspect -f '{{.State.Running}}' easyproxy)" != "true" ]; then
+              echo "::error::Il container si è fermato durante l'avvio"
+              break
+            fi
+            sleep 2
+          done
+          elapsed=$(( $(date +%s) - start ))
+          if [ "${code}" != "200" ]; then
+            echo "::error::/health non risponde (HTTP ${code}) dopo ${elapsed}s"
+            exit 1
+          fi
+          jq -e '.status == "ok" and .version' health.json > /dev/null
+          echo "STARTUP_S=${elapsed}" >> "$GITHUB_ENV"
+
+      - name: Stabilità dopo 30 secondi
+        run: |
+          set -euo pipefail
+          sleep 30
+          curl -sf -o /dev/null "http://127.0.0.1:${PORT}/health"
+
+      - name: Riepilogo
+        if: always()
+        run: |
+          size=$(docker image inspect "${IMAGE}" --format '{{.Size}}' 2>/dev/null | awk '{printf "%.0f MB", $1/1000000}' || echo "n/d")
+          mem=$(docker stats --no-stream --format '{{.MemUsage}}' easyproxy 2>/dev/null || echo "n/d")
+          {
+            echo "## CI"
+            echo
+            echo "| Misura | Valore |"
+            echo "| --- | --- |"
+            echo "| Dimensione immagine | ${size} |"
+            echo "| Avvio fino a /health | ${STARTUP_S:-n/d} s |"
+            echo "| RAM dopo 30 s | ${mem} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log del container
+        if: failure()
+        run: docker logs --tail 200 easyproxy || true
