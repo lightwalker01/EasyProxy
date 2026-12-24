@@ -1,21 +1,67 @@
 import base64
 import hashlib
+import hmac
 import json
+import logging
+import os
+import secrets
 import time
 
 from Crypto.Cipher import AES
 
 import config as _config
+import config_store
 
+
+logger = logging.getLogger(__name__)
 
 _PURPOSE_PREFIX = b"easyproxy-state-v1:"
+# I link ?sx= possono essere creati anche dagli addon, che conoscono solo
+# API_PASSWORD: per questo scopo la derivazione della chiave deve restare questa.
+SHARED_PURPOSES = frozenset({"proxy-url-v1"})
+
+_SECRET_FILE = "secret.key"
+_install_secret: bytes | None = None
+
+
+def _load_install_secret() -> bytes:
+    """Segreto casuale dell'installazione, creato al primo uso accanto a config.json."""
+    path = os.path.join(config_store.CONFIG_DIR, _SECRET_FILE)
+    try:
+        os.makedirs(config_store.CONFIG_DIR, exist_ok=True)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, "w") as handle:
+                handle.write(secrets.token_hex(32))
+        with open(path, "r") as handle:
+            value = bytes.fromhex(handle.read().strip())
+        if len(value) >= 32:
+            return value
+        logger.warning("%s non valido: uso un segreto temporaneo", path)
+    except (OSError, ValueError) as exc:
+        logger.warning("Segreto non leggibile (%s): uso un segreto temporaneo", exc)
+    return secrets.token_bytes(32)
+
+
+def _secret() -> bytes:
+    global _install_secret
+    if _install_secret is None:
+        _install_secret = _load_install_secret()
+    return _install_secret
 
 
 def _state_key(purpose: str) -> bytes:
-    secret = str(_config.API_PASSWORD or "")
-    return hashlib.sha256(
-        _PURPOSE_PREFIX + purpose.encode("utf-8") + b":" + secret.encode("utf-8")
-    ).digest()
+    api = str(_config.API_PASSWORD or "")
+    if purpose in SHARED_PURPOSES:
+        return hashlib.sha256(
+            _PURPOSE_PREFIX + purpose.encode("utf-8") + b":" + api.encode("utf-8")
+        ).digest()
+    # Le password entrano nella chiave: cambiarle chiude le sessioni aperte.
+    context = json.dumps([purpose, api, str(_config.ADMIN_PASSWORD or "")])
+    return hmac.new(_secret(), _PURPOSE_PREFIX + context.encode("utf-8"), hashlib.sha256).digest()
 
 
 def seal_state(payload: dict, purpose: str, max_age: int = 6 * 60 * 60) -> str:

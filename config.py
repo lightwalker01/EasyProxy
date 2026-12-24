@@ -943,8 +943,39 @@ def check_admin_password(request):
     ) or _cookie_scope(request) == "admin"
 
 
+def _parse_trusted_proxies(raw):
+    networks = []
+    for item in (part.strip() for part in (raw or "").split(",")):
+        if not item:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(item, strict=False))
+        except ValueError:
+            logger.warning("TRUSTED_PROXIES: valore ignorato %r", item)
+    return networks
+
+
+# Reverse proxy (IP o reti, separati da virgole) di cui accettare le intestazioni
+# con l'IP del client. Il loopback, usato dal tunnel integrato, è sempre ammesso.
+TRUSTED_PROXIES = _parse_trusted_proxies(os.environ.get("TRUSTED_PROXIES"))
+
+
+def _from_trusted_proxy(request):
+    try:
+        peer = ipaddress.ip_address(str(request.remote or "").split("%", 1)[0])
+    except ValueError:
+        return False
+    peer = getattr(peer, "ipv4_mapped", None) or peer
+    return peer.is_loopback or any(
+        peer.version == net.version and peer in net for net in TRUSTED_PROXIES
+    )
+
+
 def get_client_ip(request):
     """Recupera l'IP reale del client, supportando Cloudflare e reverse proxy."""
+    if not _from_trusted_proxy(request):
+        return request.remote
+
     # Cloudflare
     cf_ip = request.headers.get("CF-Connecting-IP")
     if cf_ip:

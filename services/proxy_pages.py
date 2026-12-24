@@ -61,7 +61,12 @@ def _js_literal(value) -> str:
 def _safe_next_path(request, default="/admin") -> str:
     """Only allow same-site absolute paths as post-login redirects."""
     next_path = request.query.get("next", "")
-    if next_path.startswith("/") and not next_path.startswith("//") and "\\" not in next_path:
+    if (
+        next_path.startswith("/")
+        and not next_path.startswith("//")
+        and "\\" not in next_path
+        and not any(ord(char) <= 32 for char in next_path)
+    ):
         return next_path
     return default
 
@@ -69,6 +74,7 @@ def _safe_next_path(request, default="/admin") -> str:
 
 class HLSProxyPagesMixin:
 
+    @api_guard
     async def handle_playlist_request(self, request):
         """Gestisce le richieste per il playlist builder"""
         if not self.playlist_builder:
@@ -632,6 +638,8 @@ class HLSProxyPagesMixin:
             return web.json_response({"error": "Invalid payload"}, status=400)
 
         password = str(data.get("password") or "").encode()
+        # Letto dal conteggio dei tentativi falliti in services/sealed_urls.py.
+        request["login_attempt"] = password
         admin_pw = (ADMIN_PASSWORD or API_PASSWORD or "").encode()
         api_pw = (API_PASSWORD or "").encode()
 
