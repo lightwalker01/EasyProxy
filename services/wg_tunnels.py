@@ -14,6 +14,7 @@ wired into the routing chain as a special provider.
 
 import asyncio
 import base64
+import ipaddress
 import json
 import logging
 import os
@@ -83,6 +84,9 @@ _WG_QUICK_ONLY = {
     "preup", "postup", "predown", "postdown", "saveconfig", "table", "fwmark",
 }
 
+_ENDPOINT_RE = re.compile(
+    r"^(?:[A-Za-z0-9](?:[A-Za-z0-9.\-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\]):(?P<port>\d{1,5})$"
+)
 _BIND_RE = re.compile(r"^(?P<host>[A-Za-z0-9_.\-\[\]:]+):(?P<port>\d{1,5})$")
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -190,6 +194,13 @@ def set_bind(slot: str, value: str) -> str:
     match = _BIND_RE.match(bind)
     if not match or not 1 <= int(match.group("port")) <= 65535:
         raise TunnelError(f"Invalid bind address: {value!r} (expected host:port)")
+    host = match.group("host").strip("[]").lower()
+    try:
+        is_loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        is_loopback = False
+    if not is_loopback:
+        raise TunnelError("Tunnel bind must use loopback (127.0.0.1, ::1 or localhost)")
     config_store.set(SLOT_KEYS[slot]["bind"], bind)
     return bind
 
@@ -546,6 +557,13 @@ def validate_profile(text: str) -> str:
     for key in ("PublicKey", "Endpoint"):
         if not peer["options"].get(key):
             raise TunnelError(f"Missing {key} in [Peer]")
+    for section in sections:
+        endpoint = section["options"].get("Endpoint")
+        if endpoint is None:
+            continue
+        match = _ENDPOINT_RE.match(endpoint)
+        if not match or not 1 <= int(match.group("port")) <= 65535:
+            raise TunnelError("Invalid Endpoint in [Peer] (expected host:port)")
 
     lines: list[str] = []
     for block in sections:
