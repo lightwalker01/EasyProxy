@@ -35,6 +35,10 @@ FAIL_WINDOW = 10 * 60
 FAIL_LIMIT = 30
 _failures: dict[str, dict] = {}
 
+# Rotte su cui vale un link ?sx=: solo la riproduzione, mai pagine e API di gestione.
+_SEALED_PREFIXES = ("/proxy/", "/extractor/", "/dual/", "/segment/", "/decrypt/", "/subs/")
+_SEALED_PATHS = frozenset({"/extractor", "/key", "/license"})
+
 _TEXT_TYPES = ("mpegurl", "dash+xml", "json", "text/", "xml")
 # The query of any URL that carries api_password, up to a delimiter that cannot be in a URL.
 _QUERY_WITH_PASSWORD = re.compile(r"\?([^\s\"'<>#]*?\bapi_password=[^\s\"'<>#]*)")
@@ -92,12 +96,25 @@ def _is_throttled(ip: str, now: float) -> bool:
     return len(hits) >= FAIL_LIMIT
 
 
+def _sealed_allowed(request: web.Request) -> bool:
+    path = request.path
+    if request.method == "POST":
+        return path == "/license"
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        return False
+    return path in _SEALED_PATHS or path.startswith(_SEALED_PREFIXES)
+
+
 def _attempt_fingerprint(request: web.Request) -> str:
-    value = (
-        request.query.get(PARAM) or request.query.get("api_password")
-        or request.headers.get("x-api-password") or request.cookies.get("admin_token") or ""
-    )
-    return hashlib.sha256(str(value).encode("utf-8")).hexdigest()[:16]
+    # Ogni canale da cui può arrivare una credenziale.
+    values = [
+        *(request.query.get(name, "") for name in (PARAM, "api_password", "admin_password")),
+        *(request.headers.get(name, "") for name in ("x-api-password", "x-admin-password")),
+        request.cookies.get("admin_token", ""),
+    ]
+    digest = hashlib.sha256(json.dumps(values).encode("utf-8"))
+    digest.update(request.get("login_attempt", b""))
+    return digest.hexdigest()[:16]
 
 
 def _record_failure(ip: str, now: float, fingerprint: str) -> None:
@@ -139,6 +156,8 @@ async def sealed_url_middleware(request: web.Request, handler):
 
     sealed = PARAM in request.query
     if sealed:
+        if not _sealed_allowed(request):
+            return web.json_response({"detail": "Invalid link"}, status=403)
         pairs = open_query(request.query.get(PARAM, ""))
         if pairs is None:
             _record_failure(ip, now, _attempt_fingerprint(request))
