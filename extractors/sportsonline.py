@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import base64
 import logging
@@ -869,16 +870,24 @@ class SportsonlineExtractor(BaseExtractor):
         self.session = None
 
 
+_JS_STRING = r"""'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*\""""
+_PACKED_ARGS = re.compile(
+    rf"\}}\(\s*(?P<payload>{_JS_STRING})\s*,\s*(?P<radix>\d+)\s*,\s*(?P<count>\d+)\s*,"
+    rf"\s*(?P<words>{_JS_STRING})\s*\.split\(\s*['\"]\|['\"]\s*\)"
+)
+
+
 def extract_unpack(packed_js):
     """
     Unpacker for P.A.C.K.E.R. packed javascript.
     """
     try:
-        match = re.search(r"}\((.*)\)\)", packed_js)
+        match = _PACKED_ARGS.search(packed_js)
         if not match:
             raise ValueError("Cannot find packed data.")
 
-        p, a, c, k, e, d = eval(f"({match.group(1)})", {"__builtins__": {}}, {})
-        return unpack(p, a, c, k, e, d)
+        payload = ast.literal_eval(match.group("payload"))
+        words = ast.literal_eval(match.group("words")).split("|")
+        return unpack(payload, int(match.group("radix")), int(match.group("count")), words)
     except Exception as e:
         raise ValueError(f"Failed to unpack JS: {e}")
