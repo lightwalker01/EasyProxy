@@ -13,7 +13,8 @@ logger = logging.getLogger(__name__)
 
 _TTL = 300.0
 _NEGATIVE_TTL = 10.0
-_LOCAL_SUFFIXES = (".local", ".internal", ".lan", ".home.arpa")
+_LOCAL_SUFFIXES = (".local", ".internal", ".lan", ".home", ".home.arpa")
+_MAX_CACHE = 2048
 _NUMERIC_FLAGS = socket.AI_NUMERICHOST | socket.AI_NUMERICSERV
 _cache: dict[tuple[str, int], tuple[float, list]] = {}
 _fallback_warned = False
@@ -63,7 +64,11 @@ class CloudflareResolver(AbstractResolver):
         key = (lowered, int(family))
         cached = _cache.get(key)
         if cached and cached[0] > time.monotonic():
-            return cached[1]
+            if not cached[1]:
+                return await self._fallback.resolve(host, port, family)
+            return [{**item, "port": port} for item in cached[1]]
+        if len(_cache) >= _MAX_CACHE:
+            _cache.clear()
 
         types = []
         if family in (socket.AF_UNSPEC, socket.AF_INET):
