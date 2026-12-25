@@ -11,11 +11,12 @@ from typing import Any, Dict
 from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urljoin, urlparse, urlunparse
 
 import aiohttp
-from aiohttp import ClientSession, ClientTimeout, TCPConnector
+from aiohttp import ClientSession, ClientTimeout
 from config_store import DEFAULT_RECORDINGS_DIR
 from config import WARP_PROXY_URL, get_connector_for_proxy, SELECTED_PROXY_CONTEXT, STRICT_PROXY_CONTEXT, get_solver_proxy_url, get_extractor_proxies, get_ordered_proxies_for_url, should_allow_direct_fallback, mark_proxy_dead, DEAD_PROXIES, _proxy_lock, ALL_PROXY_ERRORS
 import config as _cfg
 from extractors.base import ExtractorError
+from utils.net_guard import PublicTCPConnector
 from services.flaresolverr import FlareSolverrSolution, shutdown_flare_solver, solve_cloudflare
 
 logger = logging.getLogger(__name__)
@@ -404,7 +405,7 @@ class VixSrcExtractor:
 
     async def _make_curl_request(self, url: str, headers: dict = None, forced_proxy: str | None = None):
         """Fetch Cloudflare-protected embeds with curl_cffi and proxy rotation."""
-        from curl_cffi.requests import AsyncSession as CurlAsyncSession
+        from utils.curl_guard import AsyncSession as CurlAsyncSession
 
         self._load_cached_solver_state(url)
         proxies_to_try = await self._proxy_candidates(url, forced_proxy)
@@ -565,7 +566,7 @@ class VixSrcExtractor:
             logger.debug("Using proxy %s for VixSrc session.", proxy)
             connector = get_connector_for_proxy(proxy, ssl=False)
         else:
-            connector = TCPConnector(
+            connector = PublicTCPConnector(
                 limit=0,
                 limit_per_host=0,
                 keepalive_timeout=30,

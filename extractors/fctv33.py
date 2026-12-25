@@ -13,9 +13,10 @@ from typing import Dict, Any
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad
 
-from aiohttp import ClientSession, ClientTimeout, TCPConnector
+from aiohttp import ClientSession, ClientTimeout
 
 from extractors.base import BaseExtractor, ExtractorError
+from utils.net_guard import PublicTCPConnector
 from config import get_connector_for_proxy, get_preferred_proxy_for_url
 import config as _cfg
 
@@ -465,7 +466,7 @@ class Fctv33Extractor(BaseExtractor):
             self._session_proxy = proxy_url
             if self.session is None or self.session.closed:
                 timeout = ClientTimeout(total=60, connect=30, sock_read=30)
-                connector = get_connector_for_proxy(proxy_url) if proxy_url else TCPConnector(limit=0, limit_per_host=0, keepalive_timeout=15, enable_cleanup_closed=True, use_dns_cache=True)
+                connector = get_connector_for_proxy(proxy_url) if proxy_url else PublicTCPConnector(limit=0, limit_per_host=0, keepalive_timeout=15, enable_cleanup_closed=True, use_dns_cache=True)
                 self.session = ClientSession(timeout=timeout, connector=connector, headers={'User-Agent': self.base_headers["User-Agent"]})
                 self._route_sessions[proxy_url] = self.session
             self.last_used_proxy = proxy_url

@@ -45,6 +45,8 @@ from urllib.parse import urlparse, urlsplit
 
 import aiohttp
 
+from utils.net_guard import is_blocked
+
 import psutil
 
 from services import ram
@@ -1003,6 +1005,10 @@ async def solve_cloudflare(
     tabs_till_verify: int | None = None,
 
 ) -> FlareSolverrSolution:
+
+    if is_blocked(url):
+
+        raise FlareSolverrError("Target not allowed")
 
     return await _MANAGER.solve(
 

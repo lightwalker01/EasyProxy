@@ -4,7 +4,7 @@ import re
 import time
 from urllib.parse import urlparse, urljoin
 
-from curl_cffi.requests import AsyncSession
+from utils.curl_guard import AsyncSession
 from bs4 import BeautifulSoup
 
 import config as _cfg

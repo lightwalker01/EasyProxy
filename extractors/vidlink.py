@@ -6,7 +6,7 @@ import struct
 import time
 from urllib.parse import parse_qsl, urlencode, urlparse
 
-from curl_cffi.requests import AsyncSession
+from utils.curl_guard import AsyncSession
 from nacl.secret import SecretBox
 
 from config import get_preferred_proxy_for_url

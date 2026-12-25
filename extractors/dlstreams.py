@@ -13,7 +13,7 @@ import urllib.parse
 from urllib.parse import urlparse, urljoin
 from typing import Dict, Any
 import aiohttp
-from aiohttp import ClientSession, ClientTimeout, TCPConnector
+from aiohttp import ClientSession, ClientTimeout
 
 try:
     from bs4 import BeautifulSoup
@@ -27,6 +27,7 @@ from config import (
 )
 import config as _cfg
 from extractors.base import BaseExtractor, ExtractorError
+from utils.net_guard import PublicTCPConnector
 from extractors import dlstreams_embed
 
 logger = logging.getLogger(__name__)
@@ -189,14 +190,14 @@ async def _premium_curl_get(
     The edge fingerprints TLS: aiohttp is answered 403 even with a valid
     ticket/token, curl_cffi's Chrome profile is answered 200.
     """
-    from curl_cffi.requests import AsyncSession
+    from utils.curl_guard import AsyncSession
 
     kwargs = {"impersonate": "chrome", "timeout": timeout}
     if proxy:
         kwargs["proxy"] = _cfg.get_curl_proxy_url(proxy) or str(proxy)
     kwargs.update(_cfg.get_curl_ipv4_options(None))
     try:
-        from curl_cffi.requests import AsyncSession
+        from utils.curl_guard import AsyncSession
 
         async with AsyncSession(**kwargs) as curl_session:
             resp = await curl_session.get(url, headers=headers)
@@ -1063,7 +1064,7 @@ class DLStreamsExtractor(BaseExtractor):
                 session, stream_url, headers, _timeout(10)
             )
             if status != 200:
-                logger.info("DLStreams: validation of %s -> HTTP %s (headers: %s)", stream_url, status, headers)
+                logger.info("DLStreams: validation of %s -> HTTP %s", stream_url, status)
                 return False
             if "#EXTM3U" not in master[:8000] and "#EXT-X-" not in master[:8000]:
                 logger.info("DLStreams: validation of %s -> not a playlist (%s)", stream_url, master[:200])
@@ -1598,7 +1599,7 @@ class DLStreamsExtractor(BaseExtractor):
             connector = get_connector_for_proxy(proxy_url)
             logger.debug("DLStreams: Using proxy session: %s", proxy_url)
         else:
-            connector = TCPConnector(limit=0, limit_per_host=0)
+            connector = PublicTCPConnector(limit=0, limit_per_host=0)
             logger.debug("DLStreams: Using direct session (Real IP)")
         
         timeout = ClientTimeout(total=30, connect=10)

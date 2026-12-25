@@ -10,6 +10,7 @@ from urllib.parse import urljoin
 import aiohttp
 
 from config import get_connector_for_proxy
+from utils.net_guard import PublicTCPConnector
 from .security import resolves_publicly, valid_public_url
 
 
@@ -44,6 +45,8 @@ def _proxy_settings(proxy: str):
 def create_client_session(proxy: str = "", timeout: float = 30):
     connector, request_proxy = _proxy_settings(proxy)
     kwargs = {"timeout": aiohttp.ClientTimeout(total=timeout)}
+    if connector is None and not request_proxy:
+        connector = PublicTCPConnector()
     if connector is not None:
         kwargs["connector"] = connector
     return aiohttp.ClientSession(**kwargs), request_proxy

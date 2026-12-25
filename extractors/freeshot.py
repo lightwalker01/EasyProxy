@@ -2,10 +2,11 @@ import logging
 import re
 import urllib.parse
 import aiohttp
-from aiohttp import ClientSession, ClientTimeout, TCPConnector
+from aiohttp import ClientSession, ClientTimeout
 from config import get_connector_for_proxy, get_preferred_proxy_for_url
 import config as _cfg
 from extractors.base import BaseExtractor, ExtractorError
+from utils.net_guard import PublicTCPConnector
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ class FreeshotExtractor(BaseExtractor):
         async with self._session_lock:
             session = self._route_sessions.get(proxy)
             if session is None or session.closed:
-                connector = get_connector_for_proxy(proxy, ssl=False) if proxy else TCPConnector(ssl=False, limit=0, use_dns_cache=True)
+                connector = get_connector_for_proxy(proxy, ssl=False) if proxy else PublicTCPConnector(ssl=False, limit=0, use_dns_cache=True)
                 timeout = ClientTimeout(total=30)
                 session = ClientSession(connector=connector, timeout=timeout)
                 self._route_sessions[proxy] = session

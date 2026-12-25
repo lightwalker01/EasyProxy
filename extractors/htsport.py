@@ -12,11 +12,12 @@ import time
 import urllib.parse
 from typing import Any, Dict, Optional
 
-from aiohttp import ClientSession, ClientTimeout, TCPConnector
+from aiohttp import ClientSession, ClientTimeout
 
 from config import get_connector_for_proxy
 import config as _cfg
 from extractors.base import BaseExtractor, ExtractorError
+from utils.net_guard import PublicTCPConnector
 from extractors.dlstreams import DLStreamsExtractor
 from extractors.freeshot import FreeshotExtractor
 from extractors.generic import GenericHLSExtractor
@@ -50,7 +51,7 @@ class HTSportExtractor(BaseExtractor):
         async with self._session_lock:
             session = self._route_sessions.get(proxy)
             if session is None or session.closed or self._session_proxy != proxy:
-                connector = get_connector_for_proxy(proxy, ssl=False) if proxy else TCPConnector(ssl=False, limit=0, use_dns_cache=True)
+                connector = get_connector_for_proxy(proxy, ssl=False) if proxy else PublicTCPConnector(ssl=False, limit=0, use_dns_cache=True)
                 timeout = ClientTimeout(total=20)
                 session = ClientSession(connector=connector, timeout=timeout)
                 self._route_sessions[proxy] = session

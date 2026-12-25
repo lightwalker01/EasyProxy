@@ -9,7 +9,7 @@ pycryptodome
 cryptography
 PyNaCl
 Pillow
-curl_cffi
+curl_cffi==0.17.1
 psutil
 pywidevine
 dnspython
