@@ -3,3 +3,4 @@
 # Formato: hash (almeno 7 caratteri), poi un commento libero sul motivo.
 # Esempio:
 # 1a2b3c4 banner donazioni, non pertinente al fork
+05606e6 aggiornamento di easyproxy.apk, non usato dal server
