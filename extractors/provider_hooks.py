@@ -77,9 +77,10 @@ def should_use_curl_cffi(stream_url: str, is_special_cdn: bool, has_curl_cffi: b
     # Premium dlstreams playlists: the edge host rotates, the path shape does not.
     if re.search(r"/premium\d+/index\.m3u8(?:\?|$)", value):
         return True
-    if not any(domain in value for domain in PROTECTED_CURL_DOMAINS):
+    host = _host_of(value)
+    if not any(domain in host for domain in PROTECTED_CURL_DOMAINS):
         return False
-    if any(domain in value for domain in MANIFEST_ONLY_CURL_DOMAINS):
+    if any(domain in host for domain in MANIFEST_ONLY_CURL_DOMAINS):
         return any(ext in value for ext in [".m3u8", ".mpd", "manifest"])
     return True
 

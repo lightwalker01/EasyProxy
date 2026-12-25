@@ -7,12 +7,13 @@ import socket
 import ssl
 import time
 import uuid
-from aiohttp import ClientConnectionError, ClientSession, ClientTimeout, TCPConnector
+from aiohttp import ClientConnectionError, ClientSession, ClientTimeout
 from typing import Optional, Dict, Any
 from urllib.parse import urlparse, parse_qs
 from config import BYPASS_WARP_CONTEXT, get_connector_for_proxy, get_preferred_proxy_for_url
 import config as _cfg
 from extractors.base import BaseExtractor, ExtractorError
+from utils.net_guard import PublicTCPConnector
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +145,7 @@ class VavooExtractor(BaseExtractor):
                     rdns=False,
                 )
             else:
-                connector = TCPConnector(
+                connector = PublicTCPConnector(
                     family=socket.AF_INET,
                     limit=0,
                     limit_per_host=0,

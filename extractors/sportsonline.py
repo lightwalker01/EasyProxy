@@ -12,11 +12,12 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import urlparse, urljoin
 from typing import Dict, Any
 import aiohttp
-from aiohttp import ClientSession, ClientTimeout, TCPConnector
+from aiohttp import ClientSession, ClientTimeout
 from aiohttp.client_exceptions import ClientOSError
 from config import get_connector_for_proxy, get_preferred_proxy_for_url
 import config as _cfg
 from extractors.base import BaseExtractor, ExtractorError, RateLimitError
+from utils.net_guard import PublicTCPConnector
 
 
 logger = logging.getLogger(__name__)
@@ -285,7 +286,7 @@ class SportsonlineExtractor(BaseExtractor):
                 logger.debug(f"Using proxy {proxy} for Sportsonline session.")
                 connector = get_connector_for_proxy(proxy)
             else:
-                connector = TCPConnector(limit=0, limit_per_host=0)
+                connector = PublicTCPConnector(limit=0, limit_per_host=0)
 
             self.session = ClientSession(
                 timeout=timeout,

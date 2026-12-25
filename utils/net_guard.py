@@ -1,8 +1,9 @@
 """Destinazioni di rete ammesse per gli indirizzi che arrivano dall'esterno.
 
-`check_url` esamina solo la forma dell'indirizzo (nessuna richiesta DNS), quindi
+`is_blocked` esamina solo la forma dell'indirizzo (nessuna richiesta DNS), quindi
 vale anche per le richieste che escono da un proxy. `PublicTCPConnector` ripete
-il controllo sugli IP risolti e su ogni redirect delle connessioni dirette.
+il controllo sugli IP risolti e su ogni redirect delle connessioni dirette;
+`utils/curl_guard.py` fa lo stesso per `curl_cffi`.
 
 Variabili d'ambiente:
   ALLOW_PRIVATE_NETWORKS=1   ammette tutte le reti locali
@@ -13,6 +14,7 @@ Variabili d'ambiente:
 import ipaddress
 import logging
 import os
+import re
 import socket
 from urllib.parse import urlsplit
 
@@ -23,6 +25,10 @@ logger = logging.getLogger(__name__)
 
 _LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home", ".home.arpa")
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+# `schema:/…`; un indirizzo senza schema, come `host:8080/x`, non corrisponde.
+_SCHEME = re.compile(r"[\x00-\x20]*([a-z][a-z0-9+.-]*):[/\\]", re.IGNORECASE)
+# Schemi propri degli estrattori: nessuno li apre come indirizzi di rete.
+_EXTRACTOR_SCHEMES = frozenset({"scorezone", "matchora", "htsport"})
 
 # Servizi locali avviati da EasyProxy stesso: (host, porta).
 _internal: set[tuple[str, int]] = set()
@@ -92,10 +98,26 @@ def _is_allowed(host: str, port: int | None, ip=None) -> bool:
     )
 
 
+def is_configured_host(host: str) -> bool:
+    """True se `ALLOWED_PRIVATE_HOSTS` cita questo host, con o senza porta."""
+    return bool(host) and any(
+        item == host or item.startswith(f"{host}:") for item in _ALLOWED_HOSTS
+    )
+
+
+def is_ip_allowed(ip, port: int | None, host: str = "") -> bool:
+    """True se ci si può collegare a questo IP, raggiunto tramite `host`."""
+    return _is_public(ip) or _is_allowed(str(ip), port, ip) or _is_allowed(host, port, ip)
+
+
 def is_blocked(url: str | None) -> bool:
-    """True se l'indirizzo http(s) punta in modo evidente alla rete locale."""
+    """True se lo schema non è ammesso o l'indirizzo punta in modo evidente alla rete locale."""
+    value = str(url or "")
+    scheme = _SCHEME.match(value)
+    if scheme and scheme.group(1).lower() not in ("http", "https"):
+        return scheme.group(1).lower() not in _EXTRACTOR_SCHEMES
     try:
-        parts = urlsplit(str(url or "").strip())
+        parts = urlsplit(value.strip())
         if parts.scheme.lower() not in ("http", "https"):
             return False
         host = (parts.hostname or "").rstrip(".").lower()
@@ -129,7 +151,7 @@ class PublicTCPConnector(TCPConnector):
         name = host.rstrip(".").lower()
         for item in results:
             ip = _as_ip(item["host"])
-            if ip is not None and not _is_public(ip) and not _is_allowed(name, port, ip):
+            if ip is not None and not is_ip_allowed(ip, port, name):
                 raise BlockedTargetError("Target not allowed")
         return results
 
@@ -138,6 +160,8 @@ __all__ = [
     "BlockedTargetError",
     "PublicTCPConnector",
     "is_blocked",
+    "is_configured_host",
+    "is_ip_allowed",
     "register_internal",
     "reject_local_targets",
     "unregister_internal",

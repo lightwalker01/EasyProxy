@@ -121,7 +121,7 @@ class EmbedStExtractor(BaseExtractor):
     async def _get_curl_session(self, curl_options=None):
         """Get or create a persistent curl_cffi session."""
         if self._curl_session is None:
-            from curl_cffi import AsyncSession
+            from utils.curl_guard import AsyncSession
             self._curl_session = AsyncSession(
                 impersonate="chrome124",
                 curl_options=curl_options or {},

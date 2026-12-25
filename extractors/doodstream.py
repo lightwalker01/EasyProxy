@@ -5,7 +5,7 @@ import string
 import time
 from urllib.parse import urljoin, urlparse
 
-from curl_cffi.requests import AsyncSession
+from utils.curl_guard import AsyncSession
 from config import get_preferred_proxy_for_url
 import config as _cfg
 from extractors.base import BaseExtractor, ExtractorError, normalize_socks_proxy_url

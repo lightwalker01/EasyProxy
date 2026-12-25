@@ -39,7 +39,7 @@ def get_curl_async_session():
     """Lazy import: returns CurlAsyncSession class or None."""
     if not HAS_CURL_CFFI:
         return None
-    from curl_cffi.requests import AsyncSession
+    from utils.curl_guard import AsyncSession
     return AsyncSession
 
 import config as _config
