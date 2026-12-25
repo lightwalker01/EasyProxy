@@ -4,6 +4,17 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è la 
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
+## v2.15.21-h1: aggiornamento da EasyProxy v2.15.21
+
+Porta nel fork la versione 2.15.21 dell'originale.
+
+### Novità
+- VidXgo: nuovo protocollo dei token.
+
+### Note
+- Immagine: `ghcr.io/lightwalker01/easyproxy:v2.15.21-h1`, solo `linux/amd64`.
+- Il file `easyproxy.apk` resta alla versione precedente: il server non lo usa.
+
 ## v2.15.20-h2: pannello, dati e log
 
 ### Novità
