@@ -1,3 +1,21 @@
+> [!IMPORTANT]
+> **Fork personale di [realbestia1/EasyProxy](https://github.com/realbestia1/EasyProxy).**
+> Questo fork nasce dal lavoro originale esclusivamente per ottimizzazioni, miglioramenti e personalizzazioni.
+> È un progetto esclusivamente personale e a scopo didattico: non è affiliato all'autore originale, non offre istanze pubbliche né supporto.
+> Il codice originale e i relativi crediti appartengono ai rispettivi autori. Le istruzioni che seguono si riferiscono al progetto originale: l'eseguibile per Windows e lo script per Termux installano quello, non questo fork.
+> Le differenze di ogni versione sono in [`CHANGELOG.md`](CHANGELOG.md).
+
+**Immagine Docker del fork** (solo `linux/amd64`): `ghcr.io/lightwalker01/easyproxy`
+
+| Tag | Contenuto |
+| :--- | :--- |
+| `latest` | Ramo `hardened`, stabile |
+| `vX.Y.Z-hN` | Versione rilasciata: `X.Y.Z` è quella di EasyProxy, `N` il progressivo del fork |
+| `vX.Y.Z-hN-beta.B` | Anteprima della versione `vX.Y.Z-hN`, da un ramo di lavoro. Le più vecchie vengono rimosse |
+| `beta` | L'ultima anteprima pubblicata |
+
+---
+
 # 🚀 EasyProxy
 
 **Universal HLS/M3U8 Proxy & Stream Extractor**
@@ -39,7 +57,7 @@ The Docker image includes EasyProxy plus integrated CF Turnstile Solver for maxi
 To run the container and persist config/recordings on your host machine, mount the `/data` directory:
 
 ```bash
-docker run -d -p 7860:7860 -v ./data:/data --name EasyProxy ghcr.io/realbestia1/easyproxy:latest
+docker run -d -p 7860:7860 -v ./data:/data -e API_PASSWORD='change_me' --name EasyProxy ghcr.io/lightwalker01/easyproxy:latest
 ```
 
 ### 📱 Termux (Android)
