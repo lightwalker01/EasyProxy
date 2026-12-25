@@ -14,6 +14,7 @@ Porta nel fork la versione 2.15.21 dell'originale.
 ### Note
 - Immagine: `ghcr.io/lightwalker01/easyproxy:v2.15.21-h1`, solo `linux/amd64`.
 - Il file `easyproxy.apk` resta alla versione precedente: il server non lo usa.
+- Provato su CasaOS: VidXgo e altre fonti da StreamViX.
 
 ## v2.15.20-h2: pannello, dati e log
 
