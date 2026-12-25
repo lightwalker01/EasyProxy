@@ -1540,9 +1540,6 @@ class HLSProxyStreamingMixin:
                     )
                     curl_headers = prepare_curl_headers(stream_url, headers)
 
-
-                    logger.debug(f"🚀 [curl_cffi] Sending headers for {stream_url[:50]}: {curl_headers}")
-
                     curl_proxies = _config.get_curl_proxy_map(session_proxy)
 
                     final_curl_url = final_curl_request_url(stream_url)
