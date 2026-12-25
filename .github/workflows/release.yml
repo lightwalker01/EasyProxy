@@ -1,0 +1,77 @@
+# Rilascio di una versione del fork, avviato a mano da `hardened`
+#
+# 1. Legge titolo e note da CHANGELOG.md e controlla che la versione sia coerente
+# 2. Crea il tag e la release su GitHub
+# 3. Avvia "GHCR publish" sul tag, che pubblica l'immagine con quella versione
+#
+# Il punto 3 è esplicito perché un tag creato con il token standard non avvia
+# da solo gli altri workflow.
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versione, come in CHANGELOG.md (es. v2.15.20-h1)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Solo verifica: mostra titolo e note senza pubblicare'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/hardened'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # tag e release
+      actions: write  # avvio di "GHCR publish"
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Titolo, note e controlli
+        run: |
+          set -euo pipefail
+          title=$(.github/scripts/release-notes.sh "${VERSION}" CHANGELOG.md config.py "${RUNNER_TEMP}/notes.md")
+          existing=$(gh api "repos/${GH_REPO}/git/matching-refs/tags/${VERSION}" --jq '.[].ref')
+          if grep -qxF "refs/tags/${VERSION}" <<< "${existing}"; then
+            echo "::error::Il tag ${VERSION} esiste già"
+            exit 1
+          fi
+          printf '%s' "${title}" > "${RUNNER_TEMP}/title.txt"
+          {
+            echo "## ${title}"
+            echo
+            echo "Commit: ${GITHUB_SHA:0:7}. Solo verifica: ${DRY_RUN}."
+            echo
+            cat "${RUNNER_TEMP}/notes.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag e release
+        if: ${{ !inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          gh release create "${VERSION}" --target "${GITHUB_SHA}" --latest \
+            --title "$(cat "${RUNNER_TEMP}/title.txt")" --notes-file "${RUNNER_TEMP}/notes.md"
+
+      - name: Avvio della pubblicazione dell'immagine
+        if: ${{ !inputs.dry_run }}
+        run: gh workflow run ghcr-publish.yml --ref "${VERSION}"
