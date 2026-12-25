@@ -4,6 +4,29 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è la 
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
+## v2.15.20-h2: pannello, dati e log
+
+### Novità
+- `/api/info` richiede la password API. `/health` resta libero per i controlli di stato.
+- Password e token nascosti nei log, a ogni livello.
+- Avviso nel log e nel pannello se `API_PASSWORD` manca o ha meno di 8 caratteri.
+- I log di Tor, cloudflared, wireproxy e Chromium non superano più 2 MB.
+- Script di `/docs`, `/redoc` e URL Generator a versione fissa e con controllo d'integrità.
+- `config.json` leggibile solo dal proprietario.
+
+### Correzioni
+- Registratore: dopo un riavvio le registrazioni rimaste aperte vengono chiuse e lo stesso canale si può registrare di nuovo.
+- Registratore: arresto regolare di ffmpeg e meno memoria usata nelle registrazioni lunghe.
+- Manifest XML con dichiarazioni di entità o troppo grandi rifiutati.
+
+### Aggiornamento
+- Chi legge `/api/info` da script o monitor deve aggiungere `api_password`, oppure usare `/health`.
+- `/record`, `/record/stop` e `/api/recordings/<id>/delete` in GET richiedono la password nella richiesta: il solo accesso al pannello non basta.
+- Il `docker-compose.yml` di esempio richiede di impostare `API_PASSWORD` e limita i log del container.
+
+### Note
+- Immagine: `ghcr.io/lightwalker01/easyproxy:v2.15.20-h2`, solo `linux/amd64`.
+
 ## v2.15.20-h1: aggiornamento da EasyProxy v2.15.20
 
 Porta nel fork le versioni 2.15.19 e 2.15.20 dell'originale.
