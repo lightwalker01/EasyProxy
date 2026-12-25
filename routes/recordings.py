@@ -25,6 +25,16 @@ def setup_recording_routes(app, recording_manager):
             return await handler(*args, **kwargs)
         return wrapper
 
+    def explicit_credential(handler):
+        """For GET routes that change something: the request itself must carry
+        the API password, a login cookie sent by the browser is not enough."""
+        @functools.wraps(handler)
+        async def wrapper(request):
+            if not config.has_api_credential(request):
+                return web.json_response({"error": "Unauthorized"}, status=401)
+            return await handler(request)
+        return wrapper
+
     async def handle_recordings_page(request):
         """Serve the recordings UI page."""
         if not check_password(request):
@@ -486,20 +496,22 @@ def setup_recording_routes(app, recording_manager):
         if not file_path or not os.path.exists(file_path):
             return web.json_response({"error": "Recording file not available yet"}, status=404)
 
+        from urllib.parse import urlencode
+
         # Redirect to the stream endpoint (absolute URL for Stremio)
         base_url = get_public_base_url(request)
 
         api_password = request.query.get('api_password', '')
         stream_url = f"{base_url}/api/recordings/{recording_id}/stream"
         if api_password:
-            stream_url += f"?api_password={api_password}"
+            stream_url += f"?{urlencode({'api_password': api_password})}"
 
         raise web.HTTPFound(stream_url)
 
     # Register routes
     app.router.add_get('/recordings', dvr_required(handle_recordings_page))
-    app.router.add_get('/record', dvr_required(handle_record_via_get))  # GET endpoint for StreamVix
-    app.router.add_get('/record/stop/{id}', dvr_required(handle_stop_and_stream))  # Stop recording and stream
+    app.router.add_get('/record', dvr_required(explicit_credential(handle_record_via_get)))  # GET endpoint for StreamVix
+    app.router.add_get('/record/stop/{id}', dvr_required(explicit_credential(handle_stop_and_stream)))  # Stop recording and stream
     app.router.add_get('/api/recordings', dvr_required(handle_list_recordings))
     app.router.add_get('/api/recordings/active', dvr_required(handle_active_recordings))
     app.router.add_post('/api/recordings/start', dvr_required(handle_start_recording))
@@ -507,7 +519,7 @@ def setup_recording_routes(app, recording_manager):
     app.router.add_get('/api/recordings/{id}', dvr_required(handle_get_recording))
     app.router.add_post('/api/recordings/{id}/stop', dvr_required(handle_stop_recording))
     app.router.add_delete('/api/recordings/{id}', dvr_required(handle_delete_recording))
-    app.router.add_get('/api/recordings/{id}/delete', dvr_required(handle_delete_recording_get))
+    app.router.add_get('/api/recordings/{id}/delete', dvr_required(explicit_credential(handle_delete_recording_get)))
     app.router.add_get('/api/recordings/{id}/download', dvr_required(handle_download_recording))
     app.router.add_get('/api/recordings/{id}/stream', dvr_required(handle_stream_recording))
 

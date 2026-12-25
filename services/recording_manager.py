@@ -13,7 +13,9 @@ import aiohttp
 import config_store
 from services.recording_db import RecordingDB
 from config import PORT, API_PASSWORD
+from services.sealed_urls import CHILD_MAX_AGE, PARAM, seal_query
 from utils.hls_master import master_entries
+from utils.log_redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +56,7 @@ class RecordingManager:
         self._session: Optional[aiohttp.ClientSession] = None
         self._monitor_tasks: Dict[str, asyncio.Task] = {}
         self._cleanup_task: Optional[asyncio.Task] = None
+        self._close_interrupted_recordings()
 
     @property
     def session(self) -> aiohttp.ClientSession:
@@ -138,7 +141,7 @@ class RecordingManager:
         else:
             logger.warning("⚠️ MPD Recording without ClearKey - content may be encrypted")
 
-        master_url = f"http://127.0.0.1:{PORT}/proxy/mpd/manifest.m3u8?{urlencode(proxy_params)}"
+        master_url = self._proxy_url("/proxy/mpd/manifest.m3u8", proxy_params)
         logger.info(f"Recording MPD stream: {url[:80]}...")
 
         # Parse master playlist to extract separate audio track
@@ -173,7 +176,7 @@ class RecordingManager:
         audio URL is needed.
         """
         proxy_params = self._build_proxy_params(url, extractor, max_res)
-        video_url = f"http://127.0.0.1:{PORT}/proxy/hls/manifest.m3u8?{urlencode(proxy_params)}"
+        video_url = self._proxy_url("/proxy/hls/manifest.m3u8", proxy_params)
 
         logger.info(f"Recording HLS stream ({stream_type.value}): {url[:80]}...")
 
@@ -205,9 +208,18 @@ class RecordingManager:
             params['warp'] = 'off'
         if flags.get('proxy') and flags['proxy'] != 'on':
             params['proxy'] = flags['proxy']
-        if API_PASSWORD:
-            params['api_password'] = API_PASSWORD
         return params
+
+    @staticmethod
+    def _proxy_url(path: str, params: Dict[str, str]) -> str:
+        """Local proxy URL for ffmpeg. The password would show up in the process
+        list and in ffmpeg's own messages, so the query is sealed instead."""
+        if API_PASSWORD:
+            max_age = CHILD_MAX_AGE + int(config_store.get("max_recording_duration", 28800))
+            query = f"{PARAM}={seal_query(params.items(), max_age)}"
+        else:
+            query = urlencode(params)
+        return f"http://127.0.0.1:{PORT}{path}?{query}"
 
     # =========================================================================
     # Master Playlist Parsing
@@ -268,7 +280,8 @@ class RecordingManager:
         cmd = [
             "ffmpeg",
             "-hide_banner",
-            "-loglevel", "info",
+            "-loglevel", "warning",
+            "-nostats",
             "-y",
         ]
 
@@ -396,7 +409,7 @@ class RecordingManager:
             process = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.PIPE
             )
 
@@ -475,12 +488,12 @@ class RecordingManager:
         else:
             # Process in different worker - use PID from database
             pid = recording.get('pid')
-            if pid and self.db.is_pid_running(pid):
+            if self._owns_process(recording):
                 try:
                     import signal
                     os.kill(pid, signal.SIGTERM)
                     await asyncio.sleep(2)
-                    if self.db.is_pid_running(pid):
+                    if self._owns_process(recording):
                         os.kill(pid, getattr(signal, 'SIGKILL', signal.SIGTERM))
                     logger.debug(f"Stopped recording {recording_id} via PID {pid}")
                 except ProcessLookupError:
@@ -508,21 +521,26 @@ class RecordingManager:
     ):
         """Monitor a recording process and update status when complete."""
         try:
-            _, stderr = await process.communicate()
+            # communicate() would close stdin, which stop_recording() needs for a
+            # clean stop, and keep the whole output of an hours-long recording.
+            stderr = b""
+            while chunk := await process.stderr.read(4096):
+                stderr = (stderr + chunk)[-4096:]
+            await process.wait()
 
             if recording_id not in self.processes:
                 return
 
-            stderr_text = stderr.decode() if stderr else ""
+            stderr_text = redact(stderr.decode("utf-8", "replace"))
 
             if stderr_text:
-                logger.debug(f"Recording {recording_id} recorder output: {stderr_text[:1000]}")
+                logger.debug(f"Recording {recording_id} recorder output: {stderr_text[-1000:]}")
 
             if process.returncode == 0:
                 logger.info(f"Recording {recording_id} completed successfully")
                 self.db.update_recording_status(recording_id, 'completed')
             else:
-                error_msg = stderr_text[:500] if stderr_text else "Unknown error"
+                error_msg = stderr_text[-500:] if stderr_text else "Unknown error"
                 logger.error(f"Recording {recording_id} failed with code {process.returncode}: {error_msg}")
                 self.db.update_recording_status(recording_id, 'failed', error_msg)
 
@@ -667,12 +685,48 @@ class RecordingManager:
 
         pid = recording.get('pid')
         if pid:
-            return self.db.is_pid_running(pid)
+            return recording.get('id') in self.processes or self._owns_process(recording)
 
         if status == 'starting':
             return True
 
         return recording.get('id') in self.processes
+
+    @staticmethod
+    def _owns_process(recording: Dict[str, Any]) -> bool:
+        """True only if the stored PID is still the ffmpeg writing this file:
+        after a restart the same number can belong to any other process."""
+        pid, file_path = recording.get('pid'), recording.get('file_path')
+        if not pid or not file_path:
+            return False
+        try:
+            with open(f"/proc/{int(pid)}/cmdline", "rb") as handle:
+                args = handle.read().split(b"\0")
+        except (OSError, ValueError):
+            return False
+        return b"ffmpeg" in os.path.basename(args[0]) and os.fsencode(file_path) in args
+
+    def _close_interrupted_recordings(self):
+        """Close the entries left open by a restart: they would look active,
+        block a new recording of the same URL and never expire."""
+        for status in ('starting', 'recording'):
+            for recording in self.db.get_all_recordings(status=status):
+                if self._owns_process(recording):
+                    continue
+                file_path = recording.get('file_path')
+                size = os.path.getsize(file_path) if file_path and os.path.exists(file_path) else 0
+                self.db.update_recording_status(
+                    recording['id'], 'stopped' if size else 'failed', 'Interrupted by a restart')
+                if size:
+                    try:
+                        started = datetime.fromisoformat(recording['started_at'])
+                        ended = datetime.fromtimestamp(os.path.getmtime(file_path), timezone.utc)
+                        if started.tzinfo is None:
+                            started = started.replace(tzinfo=timezone.utc)
+                        duration = max(0, int((ended - started).total_seconds()))
+                    except (KeyError, TypeError, ValueError):
+                        duration = 0
+                    self.db.update_recording_file_info(recording['id'], duration, size)
 
     def _calculate_elapsed(self, started_at: str) -> int:
         """Calculate elapsed seconds from ISO timestamp.
