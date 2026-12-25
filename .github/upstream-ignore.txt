@@ -4,3 +4,4 @@
 # Esempio:
 # 1a2b3c4 banner donazioni, non pertinente al fork
 05606e6 aggiornamento di easyproxy.apk, non usato dal server
+845b7c8 aggiornamento di easyproxy.apk, non usato dal server
