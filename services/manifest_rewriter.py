@@ -3,6 +3,8 @@ import math
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
+
+from utils import safe_xml
 from urllib.parse import urljoin
 from services.secure_state import seal_state
 from utils.hls_master import attributes, master_entries, replace_uri, tag_uri
@@ -103,7 +105,7 @@ class ManifestRewriter:
         import copy
         from services.proxy_dash import _encode_dash_state
 
-        root = ET.fromstring(manifest_content)
+        root = safe_xml.fromstring(manifest_content)
         namespace = root.tag.split("}")[0] + "}" if "}" in root.tag else ""
         if max_res:
             _keep_best_representation(root, namespace)
@@ -226,7 +228,7 @@ class ManifestRewriter:
                     "<MPD", '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"', 1
                 )
 
-            root = ET.fromstring(manifest_content)
+            root = safe_xml.fromstring(manifest_content)
             if max_res:
                 _keep_best_representation(
                     root, root.tag.split("}")[0] + "}" if "}" in root.tag else ""
