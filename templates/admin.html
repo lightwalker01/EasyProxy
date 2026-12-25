@@ -359,6 +359,15 @@
         ::-webkit-scrollbar-thumb:hover { background: var(--border-accent); }
         .add-row { display: flex; gap: 8px; margin-top: 0.75rem; flex-wrap: wrap; }
         .add-row input { flex: 1; min-width: 120px; }
+        .security-notice {
+            margin: 1rem auto 0;
+            max-width: 640px;
+            padding: 0.75rem 1rem;
+            border: 1px solid rgba(248, 113, 113, 0.6);
+            border-radius: 12px;
+            background: rgba(127, 29, 29, 0.35);
+            color: #fecaca;
+        }
         .version-chip {
             display: inline-flex; align-items: center; gap: 6px;
             font-size: 0.75rem; color: var(--text-secondary);
@@ -383,6 +392,7 @@
         <h1>Settings</h1>
         <p class="subtitle">Changes apply immediately &mdash; no restart required</p>
         <div class="version-chip">v{{APP_VERSION}}</div>
+        {{SECURITY_NOTICE}}
         <div style="margin-top: 1rem; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
             <button class="btn btn-primary btn-sm" onclick="logout()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:15px;height:15px"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>

@@ -106,7 +106,7 @@ Only basic environment variables need to be set in your `.env` file or container
 | Variable | Description | Default |
 | :--- | :--- | :--- |
 | `PORT` | Server port | `7860` |
-| `API_PASSWORD` | Password to protect the proxy API and the API-facing pages (builder, URL generator, recordings) | `ep` |
+| `API_PASSWORD` | Password to protect the proxy API and the API-facing pages (builder, URL generator, recordings). Use a long random value; `docker-compose.yml` refuses to start without it | not set |
 | `ADMIN_PASSWORD` | Password for the admin panel and `/api/admin/*`. When set, it overrides `API_PASSWORD` for admin access | `API_PASSWORD` |
 
 ### 🛡️ Cloudflare WARP Integration
