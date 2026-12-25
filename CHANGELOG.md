@@ -27,6 +27,7 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 
 ### Note
 - Immagine: `ghcr.io/lightwalker01/easyproxy:v2.15.20-h2`, solo `linux/amd64`.
+- Provato su CasaOS: documentazione API, URL Generator con DUAL, pannello, StreamViX. Registratore provato solo in sviluppo.
 
 ## v2.15.20-h1: aggiornamento da EasyProxy v2.15.20
 
