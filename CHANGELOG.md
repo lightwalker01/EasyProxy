@@ -13,6 +13,7 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 - I log di Tor, cloudflared, wireproxy e Chromium non superano più 2 MB.
 - Script di `/docs`, `/redoc` e URL Generator a versione fissa e con controllo d'integrità.
 - `config.json` leggibile solo dal proprietario.
+- Immagini beta dai rami di lavoro, da provare prima del rilascio.
 
 ### Correzioni
 - Registratore: dopo un riavvio le registrazioni rimaste aperte vengono chiuse e lo stesso canale si può registrare di nuovo.
