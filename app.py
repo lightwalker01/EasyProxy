@@ -14,7 +14,7 @@ logging.basicConfig(
 sys.path.insert(0, getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__))))
 
 from services.proxy import HLSProxy
-from config import PORT, RECORDINGS_DIR, APP_VERSION
+from config import PORT, RECORDINGS_DIR, APP_VERSION, password_notice
 from services.dual import service as dual_service
 from services.sealed_urls import sealed_url_middleware
 from services import extractor_subtitles
@@ -22,6 +22,7 @@ from services import wg_tunnels
 from services import tor_proxy
 from services import cloudflare_dns
 from services import cloudflared_tunnel
+from services import log_maintenance
 from services.recording_manager import RecordingManager
 from routes.recordings import setup_recording_routes
 from routes.wg_tunnels import setup_wg_tunnel_routes
@@ -173,11 +174,15 @@ def create_app():
     app.on_cleanup.append(cleanup_handler)
     
     async def on_startup(app):
+        notice = password_notice()
+        if notice:
+            logger.warning("⚠️ %s", notice)
         app['_startup_tasks'] = [
             asyncio.create_task(proxy.start_tasks()),
             asyncio.create_task(wg_tunnels.keepalive_loop()),
             asyncio.create_task(tor_proxy.keepalive_loop()),
             asyncio.create_task(cloudflared_tunnel.keepalive_loop()),
+            asyncio.create_task(log_maintenance.maintenance_loop()),
         ]
         recording_manager.start_cleanup_loop()
     app.on_startup.append(on_startup)

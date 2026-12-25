@@ -191,14 +191,18 @@ class HLSProxyPagesMixin:
     _API_DOCS_ENGINES = {
         "docs": (
             "EasyProxy API Docs",
-            '    <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">\n'
+            '    <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui.css" '
+            'integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" '
+            'crossorigin="anonymous" referrerpolicy="no-referrer">\n'
             "    <style>\n"
             "        html, body { margin: 0; background: #f4f7fb; }\n"
             "        .topbar { display: none; }\n"
             "        .swagger-ui .info .title { color: #0f172a; }\n"
             "    </style>\n",
             '    <div id="swagger-ui"></div>\n'
-            '    <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>\n'
+            '    <script src="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui-bundle.js" '
+            'integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" '
+            'crossorigin="anonymous" referrerpolicy="no-referrer"></script>\n'
             "    <script>\n"
             "        window.ui = SwaggerUIBundle({\n"
             "            url: '/openapi.json',\n"
@@ -233,7 +237,9 @@ class HLSProxyPagesMixin:
             "            }\n"
             "        }, true);\n"
             "    </script>\n"
-            '    <script src="https://unpkg.com/redoc@2.1.3/bundles/redoc.standalone.js"></script>\n',
+            '    <script src="https://unpkg.com/redoc@2.1.3/bundles/redoc.standalone.js" '
+            'integrity="sha384-R8e5ippgVo+kphHRsZE026R4rLIN/ORakEnRnOJ3S7BauiXHeD2EnvDpCcPYV4O/" '
+            'crossorigin="anonymous" referrerpolicy="no-referrer"></script>\n',
         ),
     }
 
@@ -363,6 +369,7 @@ class HLSProxyPagesMixin:
         }
         return web.Response(headers=headers)
 
+    @api_guard
     async def handle_api_info(self, request):
         """Endpoint API che restituisce le informazioni sul server in formato JSON."""
         stats = get_system_stats()
@@ -614,6 +621,11 @@ class HLSProxyPagesMixin:
         try:
             html = self._read_template("admin.html")
             html = html.replace("{{APP_VERSION}}", APP_VERSION)
+            notice = _config.password_notice()
+            html = html.replace(
+                "{{SECURITY_NOTICE}}",
+                f'<p class="security-notice" role="alert">{notice}</p>' if notice else "",
+            )
             html = html.replace("{{UPDATE_BUTTON_STYLE}}", "" if can_self_update() else "display:none !important;")
             return web.Response(text=html, content_type="text/html")
         except Exception as e:
