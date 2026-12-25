@@ -57,7 +57,7 @@ The Docker image includes EasyProxy plus integrated CF Turnstile Solver for maxi
 To run the container and persist config/recordings on your host machine, mount the `/data` directory:
 
 ```bash
-docker run -d -p 7860:7860 -v ./data:/data -e API_PASSWORD='change_me' --name EasyProxy ghcr.io/lightwalker01/easyproxy:latest
+docker run -d -p 7860:7860 -v ./data:/data -e API_PASSWORD='change_me' -e ADMIN_PASSWORD='change_me' --name EasyProxy ghcr.io/lightwalker01/easyproxy:latest
 ```
 
 ### 📱 Termux (Android)
@@ -124,7 +124,7 @@ Only basic environment variables need to be set in your `.env` file or container
 | Variable | Description | Default |
 | :--- | :--- | :--- |
 | `PORT` | Server port | `7860` |
-| `API_PASSWORD` | Password to protect the proxy API and the API-facing pages (builder, URL generator, recordings). Use a long random value; `docker-compose.yml` refuses to start without it | not set |
+| `API_PASSWORD` | Password to protect the proxy API and the API-facing pages (builder, URL generator, recordings). Use a long random value; `docker-compose.yml` refuses to start without it and `ADMIN_PASSWORD` | not set |
 | `ADMIN_PASSWORD` | Password for the admin panel and `/api/admin/*`. When set, it overrides `API_PASSWORD` for admin access | `API_PASSWORD` |
 
 ### 🛡️ Cloudflare WARP Integration

@@ -933,12 +933,25 @@ def has_api_credential(request):
     )
 
 
+# Valori degli esempi: README, docker-compose.yml, .env.example.
+_PLACEHOLDER_PASSWORDS = frozenset({
+    "change_me", "changeme", "password", "your_password_here", "your_admin_password_here",
+})
+
+
 def password_notice():
-    """Avviso per una password API assente o debole, None se va bene."""
+    """Avviso per password assenti, deboli o uguali, None se vanno bene."""
     if not API_PASSWORD:
         return "API_PASSWORD is not set: anyone who can reach this server can use the proxy."
-    if len(API_PASSWORD) < 8:
-        return "API_PASSWORD is too short: use a long random value."
+    for name, value in (("API_PASSWORD", API_PASSWORD), ("ADMIN_PASSWORD", ADMIN_PASSWORD)):
+        if value and len(value) < 8:
+            return f"{name} is too short: use a long random value."
+        if value and value.lower() in _PLACEHOLDER_PASSWORDS:
+            return f"{name} is an example value: use a long random one."
+    if not ADMIN_PASSWORD:
+        return "ADMIN_PASSWORD is not set: the API password also opens the admin panel."
+    if ADMIN_PASSWORD == API_PASSWORD:
+        return "ADMIN_PASSWORD and API_PASSWORD are the same: use two different values."
     return None
 
 
@@ -977,46 +990,68 @@ def _parse_trusted_proxies(raw):
 TRUSTED_PROXIES = _parse_trusted_proxies(os.environ.get("TRUSTED_PROXIES"))
 
 
-def _from_trusted_proxy(request):
+def _parse_ip(value):
+    """IP da un'intestazione, anche con porta (`1.2.3.4:80`, `[::1]:80`); None se non valido."""
+    text = str(value or "").strip()
+    if text.startswith("["):
+        text = text[1:].split("]", 1)[0]
+    elif text.count(":") == 1:
+        text = text.split(":", 1)[0]
     try:
-        peer = ipaddress.ip_address(str(request.remote or "").split("%", 1)[0])
+        ip = ipaddress.ip_address(text.split("%", 1)[0])
     except ValueError:
-        return False
-    peer = getattr(peer, "ipv4_mapped", None) or peer
-    return peer.is_loopback or any(
-        peer.version == net.version and peer in net for net in TRUSTED_PROXIES
-    )
+        return None
+    return getattr(ip, "ipv4_mapped", None) or ip
+
+
+def _is_trusted_proxy(ip):
+    return ip is not None and (ip.is_loopback or any(
+        ip.version == net.version and ip in net for net in TRUSTED_PROXIES
+    ))
+
+
+def _tunnel_is_running():
+    """True se è attivo il tunnel Cloudflare integrato, che si collega dal loopback."""
+    import sys
+    tunnel = sys.modules.get("services.cloudflared_tunnel")
+    return tunnel is not None and tunnel._is_running()
 
 
 def get_client_ip(request):
-    """Recupera l'IP reale del client, supportando Cloudflare e reverse proxy."""
-    if not _from_trusted_proxy(request):
+    """IP del client. Le intestazioni valgono solo se arrivano da un proxy fidato.
+
+    Ogni proxy aggiunge in coda a X-Forwarded-For l'IP da cui riceve la richiesta: si
+    legge quindi da destra, fino al primo indirizzo che non è un proxy fidato. Quello che
+    sta più a sinistra può averlo scritto il client.
+    """
+    peer = _parse_ip(request.remote)
+    if not _is_trusted_proxy(peer):
         return request.remote
 
-    # Cloudflare
-    cf_ip = request.headers.get("CF-Connecting-IP")
-    if cf_ip:
-        return cf_ip.strip()
+    # Cloudflare sovrascrive questa intestazione: è affidabile solo attraverso il tunnel.
+    if peer.is_loopback and _tunnel_is_running():
+        ip = _parse_ip(request.headers.get("CF-Connecting-IP"))
+        if ip is not None:
+            return str(ip)
 
-    # True-Client-IP (Cloudflare Enterprise / Akamai)
-    true_ip = request.headers.get("True-Client-IP")
-    if true_ip:
-        return true_ip.strip()
+    getall = getattr(request.headers, "getall", None)
+    values = getall("X-Forwarded-For", []) if getall else [request.headers.get("X-Forwarded-For") or ""]
+    chain = [item.strip() for item in ",".join(values).split(",") if item.strip()]
+    client = None
+    for item in reversed(chain):
+        ip = _parse_ip(item)
+        if ip is None:
+            break
+        client = str(ip)
+        if not _is_trusted_proxy(ip):
+            break
+    if client:
+        return client
 
-    # X-Forwarded-For (standard per reverse proxy)
-    xff = request.headers.get("X-Forwarded-For")
-    if xff:
-        # Prende il primo IP della catena (quello originale del client)
-        parts = [p.strip() for p in xff.split(",")]
-        if parts and parts[0]:
-            return parts[0]
-
-    # X-Real-IP
-    real_ip = request.headers.get("X-Real-IP")
-    if real_ip:
-        return real_ip.strip()
-
-    # Fallback all'indirizzo remoto della richiesta aiohttp
+    if not chain:
+        ip = _parse_ip(request.headers.get("X-Real-IP"))
+        if ip is not None:
+            return str(ip)
     return request.remote
 
 

@@ -177,8 +177,23 @@ def available() -> bool:
     return bool(shutil.which("wireproxy") or os.path.exists("/usr/local/bin/wireproxy"))
 
 
+def _is_local_bind(value: str) -> bool:
+    match = _BIND_RE.fullmatch(value)
+    if not match or not 1 <= int(match.group("port")) <= 65535:
+        return False
+    host = match.group("host").strip("[]").lower()
+    try:
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def get_bind(slot: str) -> str:
-    return str(config_store.get(SLOT_KEYS[slot]["bind"], "") or "").strip()
+    """Indirizzo SOCKS del tunnel. Un valore non locale, per esempio da una
+    configurazione importata, viene ignorato a favore di quello predefinito."""
+    key = SLOT_KEYS[slot]["bind"]
+    bind = str(config_store.get(key, "") or "").strip()
+    return bind if not bind or _is_local_bind(bind) else config_store.DEFAULT_CONFIG[key]
 
 
 def is_enabled(slot: str) -> bool:
@@ -194,12 +209,7 @@ def set_bind(slot: str, value: str) -> str:
     match = _BIND_RE.match(bind)
     if not match or not 1 <= int(match.group("port")) <= 65535:
         raise TunnelError(f"Invalid bind address: {value!r} (expected host:port)")
-    host = match.group("host").strip("[]").lower()
-    try:
-        is_loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        is_loopback = False
-    if not is_loopback:
+    if not _is_local_bind(bind):
         raise TunnelError("Tunnel bind must use loopback (127.0.0.1, ::1 or localhost)")
     config_store.set(SLOT_KEYS[slot]["bind"], bind)
     return bind

@@ -25,25 +25,35 @@ _install_secret: bytes | None = None
 
 
 def _load_install_secret() -> bytes:
-    """Segreto casuale dell'installazione, creato al primo uso accanto a config.json."""
+    """Segreto casuale dell'installazione, creato al primo uso accanto a config.json.
+
+    Un file vuoto o rovinato viene sostituito: le sessioni aperte si chiudono una volta sola.
+    """
     path = os.path.join(config_store.CONFIG_DIR, _SECRET_FILE)
+    value = secrets.token_bytes(32)
     try:
         os.makedirs(config_store.CONFIG_DIR, exist_ok=True)
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
+            with open(path, "r") as handle:
+                stored = bytes.fromhex(handle.read().strip())
+            if len(stored) >= 32:
+                return stored
+            logger.warning("%s non valido: lo ricreo", path)
+        except FileNotFoundError:
             pass
-        else:
-            with os.fdopen(fd, "w") as handle:
-                handle.write(secrets.token_hex(32))
-        with open(path, "r") as handle:
-            value = bytes.fromhex(handle.read().strip())
-        if len(value) >= 32:
-            return value
-        logger.warning("%s non valido: uso un segreto temporaneo", path)
-    except (OSError, ValueError) as exc:
-        logger.warning("Segreto non leggibile (%s): uso un segreto temporaneo", exc)
-    return secrets.token_bytes(32)
+        except ValueError:
+            logger.warning("%s non valido: lo ricreo", path)
+        # File temporaneo e sostituzione: un'interruzione non lascia un file a metà.
+        temporary = f"{path}.tmp.{os.getpid()}"
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            handle.write(value.hex())
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except OSError as exc:
+        logger.warning("Segreto non salvato (%s): vale fino al riavvio", exc)
+    return value
 
 
 def _secret() -> bytes:
