@@ -4,6 +4,27 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è la 
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
+## v2.15.21-h2: rete, accessi e log
+
+### Correzioni
+- Gli stessi controlli di rete valgono per tutte le connessioni degli estrattori e dei flussi, redirect compresi.
+- Le rotte di riproduzione accettano solo indirizzi `http` e `https`.
+- Limite ai tentativi: dietro un reverse proxy l'IP del client si legge dalla parte affidabile di `X-Forwarded-For`.
+- Log: nascosti anche cookie, chiavi e indirizzi codificati; le intestazioni delle richieste non vengono più scritte.
+- Tunnel: ignorati gli indirizzi non locali di una configurazione importata.
+- `secret.key` vuoto o rovinato viene ricreato.
+
+### Novità
+- L'avviso sulle password segnala anche `ADMIN_PASSWORD` assente, uguale a `API_PASSWORD` o lasciata al valore d'esempio.
+
+### Aggiornamento
+- `TRUSTED_PROXIES`: indicare solo i reverse proxy, non tutta la rete di casa. Il proxy deve aggiungere l'IP del client a `X-Forwarded-For`.
+- Il `docker-compose.yml` di esempio richiede anche `ADMIN_PASSWORD`.
+- `curl_cffi` ha una versione fissa, la 0.17.1.
+
+### Note
+- Immagine: `ghcr.io/lightwalker01/easyproxy:v2.15.21-h2`, solo `linux/amd64`.
+
 ## v2.15.21-h1: aggiornamento da EasyProxy v2.15.21
 
 Porta nel fork la versione 2.15.21 dell'originale.
@@ -20,7 +41,7 @@ Porta nel fork la versione 2.15.21 dell'originale.
 
 ### Novità
 - `/api/info` richiede la password API. `/health` resta libero per i controlli di stato.
-- Password e token nascosti nei log, a ogni livello.
+- Password e token nascosti nei log.
 - Avviso nel log e nel pannello se `API_PASSWORD` manca o ha meno di 8 caratteri.
 - I log di Tor, cloudflared, wireproxy e Chromium non superano più 2 MB.
 - Script di `/docs`, `/redoc` e URL Generator a versione fissa e con controllo d'integrità.
