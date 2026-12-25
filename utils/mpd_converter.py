@@ -1,4 +1,4 @@
-import xml.etree.ElementTree as ET
+from utils import safe_xml
 import urllib.parse
 from urllib.parse import urljoin
 import logging
@@ -232,7 +232,7 @@ class MPDToHLSConverter:
             if 'xmlns' not in manifest_content:
                 manifest_content = manifest_content.replace('<MPD', '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"', 1)
             
-            root = ET.fromstring(manifest_content)
+            root = safe_xml.fromstring(manifest_content)
             lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-INDEPENDENT-SEGMENTS']
 
             # Multi-Period live MPD: track IDs repeat in every Period.
@@ -550,7 +550,7 @@ class MPDToHLSConverter:
             if 'xmlns' not in manifest_content:
                 manifest_content = manifest_content.replace('<MPD', '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"', 1)
                 
-            root = ET.fromstring(manifest_content)
+            root = safe_xml.fromstring(manifest_content)
             
             # --- RILEVAMENTO LIVE vs VOD ---
             mpd_type = root.get('type', 'static')

@@ -3,6 +3,8 @@ import copy
 import re
 import struct
 import xml.etree.ElementTree as ET
+
+from utils import safe_xml
 from urllib.parse import urljoin
 
 
@@ -86,7 +88,7 @@ def parse_sidx(data, absolute_start):
 
 
 async def expand_segment_bases(xml, mpd_url, fetch, only_rep_id=None):
-    root = ET.fromstring(xml)
+    root = safe_xml.fromstring(xml)
     ns = root.tag.split('}')[0] + '}' if '}' in root.tag else ''
 
     async def walk(node, base, inherited=None):

@@ -6,6 +6,8 @@ import re
 import urllib.parse
 import uuid
 import xml.etree.ElementTree as ET
+
+from utils import safe_xml
 from urllib.parse import urlparse
 
 import aiohttp
@@ -56,7 +58,7 @@ def _extract_mpd_reference(
     smil_text: str, expected_guid: str
 ) -> tuple[str, str, str]:
     try:
-        root = ET.fromstring(smil_text)
+        root = safe_xml.fromstring(smil_text)
     except ET.ParseError as error:
         raise RuntimeError("Mediaset media selector returned invalid SMIL") from error
 
