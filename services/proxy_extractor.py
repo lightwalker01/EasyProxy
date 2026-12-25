@@ -812,9 +812,8 @@ class HLSProxyExtractorHandlerMixin:
                     "❌ Error in extractor request: %s [%s]",
                     error_desc,
                     error_context,
+                    exc_info=True,
                 )
-                import traceback
-                traceback.print_exc()
 
             status_code = 500
             response_headers = {}

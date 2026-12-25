@@ -11,6 +11,7 @@ import urllib.request
 import ipaddress
 from concurrent.futures import ThreadPoolExecutor
 from dotenv import load_dotenv
+from utils import log_redact
 from config_store import (
     DEFAULT_RECORDINGS_DIR,
     get as _cfg_get,
@@ -119,11 +120,9 @@ PROXY_EXCLUDE_DOMAINS: list = []
 # not update it; EasyProxy uses it to recycle WireProxy only after true idle.
 WARP_LAST_ACTIVITY = 0.0
 
-logging.basicConfig(
-    level=LOG_LEVEL,
-    format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
-    force=True,
-)
+_LOG_FORMAT = "%(asctime)s - %(levelname)s - %(name)s - %(message)s"
+logging.basicConfig(level=LOG_LEVEL, format=_LOG_FORMAT, force=True)
+log_redact.install(_LOG_FORMAT)
 
 
 class AsyncioWarningFilter(logging.Filter):
@@ -923,6 +922,24 @@ def check_password(request):
         return True
 
     return _cookie_scope(request) in ("admin", "api")
+
+
+def has_api_credential(request):
+    """Password API indicata nella richiesta stessa: i cookie, che il browser
+    invia da solo anche dalle pagine di altri siti, qui non contano."""
+    return not API_PASSWORD or any(
+        _password_matches(value, API_PASSWORD)
+        for value in (request.query.get("api_password"), request.headers.get("x-api-password"))
+    )
+
+
+def password_notice():
+    """Avviso per una password API assente o debole, None se va bene."""
+    if not API_PASSWORD:
+        return "API_PASSWORD is not set: anyone who can reach this server can use the proxy."
+    if len(API_PASSWORD) < 8:
+        return "API_PASSWORD is too short: use a long random value."
+    return None
 
 
 def check_admin_password(request):

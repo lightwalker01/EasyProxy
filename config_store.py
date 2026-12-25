@@ -119,6 +119,10 @@ def _load():
         os.makedirs(_CONFIG_DIR, exist_ok=True)
         if os.path.exists(_CONFIG_FILE):
             try:
+                os.chmod(_CONFIG_FILE, 0o600)
+            except OSError as e:
+                logger.debug("Permissions of config.json not changed: %s", e)
+            try:
                 with open(_CONFIG_FILE, "r", encoding="utf-8-sig") as f:
                     data = json.load(f)
                 merged = dict(DEFAULT_CONFIG)
@@ -151,7 +155,9 @@ def _save():
         tmp_file = f"{_CONFIG_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
         try:
             os.makedirs(_CONFIG_DIR, exist_ok=True)
-            with open(tmp_file, "w", encoding="utf-8") as f:
+            # Contiene token e password dei proxy: leggibile solo dal proprietario.
+            fd = os.open(tmp_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(_config_data, f, indent=2)
             os.replace(tmp_file, _CONFIG_FILE)
         except Exception as e:
