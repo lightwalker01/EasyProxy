@@ -1,7 +1,9 @@
 # Controlli automatici sui rami di lavoro e sulle PR verso `hardened`:
 #   - errori Python certi, sintassi dei runner Node e degli script, test
 #   - build dell'immagine Docker, avvio del container e controllo di /health
-# Nessuna pubblicazione: l'immagine resta sul runner.
+# Push sui rami di lavoro: se i controlli passano, pubblica anche l'immagine beta
+#   ghcr.io/lightwalker01/easyproxy:vX.Y.Z-hN-beta.B (fisso) e :beta (l'ultima pubblicata)
+# Le PR non pubblicano nulla. Le beta vecchie le toglie la pulizia di "GHCR publish".
 
 name: CI
 
@@ -126,3 +128,78 @@ jobs:
       - name: Log del container
         if: failure()
         run: docker logs --tail 200 easyproxy || true
+
+  beta:
+    name: Immagine beta
+    needs: [checks, docker]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write      # push su GHCR
+    env:
+      IMAGE: ghcr.io/lightwalker01/easyproxy
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Versione
+        id: version
+        run: |
+          set -euo pipefail
+          tags=$(git ls-remote --tags --refs origin 'v*-h*' | sed 's#.*refs/tags/##')
+          version=$(.github/scripts/beta-version.sh config.py "${GITHUB_RUN_NUMBER}" <<< "${tags}")
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Login a GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag e metadati
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=${{ steps.version.outputs.version }},priority=200
+            type=raw,value=beta,priority=100
+          labels: |
+            org.opencontainers.image.title=EasyProxy (fork hardened, beta)
+            org.opencontainers.image.description=Fork personale di realbestia1/EasyProxy, a scopo didattico
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.base.name=docker.io/library/python:3.12-slim-bookworm
+
+      # Riusa gli strati appena costruiti e provati dal job "docker"
+      - name: Build e push
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=ci
+
+      - name: Riepilogo
+        run: |
+          {
+            echo "## Immagine beta"
+            echo
+            echo "Digest \`${DIGEST}\`. Riga da mettere nel compose:"
+            echo
+            echo '```yaml'
+            echo "image: ${IMAGE}:${VERSION}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          VERSION: ${{ steps.version.outputs.version }}
