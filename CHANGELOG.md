@@ -24,6 +24,7 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 
 ### Note
 - Immagine: `ghcr.io/lightwalker01/easyproxy:v2.15.21-h2`, solo `linux/amd64`.
+- Provato su CasaOS: Health Check con e senza WARP, StreamViX, DUAL, pannello. Non provati `dlstreams` e `sportsonline`.
 
 ## v2.15.21-h1: aggiornamento da EasyProxy v2.15.21
 
