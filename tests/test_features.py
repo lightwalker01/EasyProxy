@@ -9,7 +9,7 @@ import pytest
 
 import config_store
 from extractors import registry_resolver
-from services import cloudflared_tunnel, features, tor_proxy, wg_tunnels
+from services import features, flaresolverr, tor_proxy, turnstile_cdp, wg_tunnels
 from tests.test_access import API, running
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -100,6 +100,51 @@ def test_switch_from_the_panel():
     run(main())
 
 
+@pytest.mark.parametrize("host,url,expected", [
+    ("vidfast", "https://vidfast.vc/movie/603", "movy"), (None, "https://www.vidfast.vc/tv/1396/1/1", "movy"),
+    ("ppv", "https://ppv.st/live/x", None), (None, "https://ppv.st/live/x", None),
+    ("ntv", "https://ntv.cx/watch/a/b", None), (None, "https://ntvs.cx/watch/a/b", None),
+    ("embedst", "https://embed.st/embed/a/b/1", None), (None, "https://streamed.pk/watch/a", None),
+    ("timstreams", "https://tim-streams.com/channel/a", None), (None, "https://ehgembxe.cfd/a", None),
+    # Nome sconosciuto: resta il generico, come per CinemaCity in StreamViX.
+    ("city", "https://cdn.example.com/x", "generichls"), (None, "https://example.com/ppv.st/x", "generichls"),
+])
+def test_links_of_removed_extractors(host, url, expected):
+    async def main():
+        async with running() as (client, _):
+            proxy = client.app["proxy"]
+            if expected is None:
+                with pytest.raises(features.ExtractorDisabledError, match="removed from this fork"):
+                    await proxy.get_extractor(url, {}, host=host)
+                query = f"d={quote(url, safe='')}" + (f"&host={host}" if host else "")
+                resp = await client.get(f"/extractor/video?{query}&{API}")
+                assert resp.status == 403 and "removed" in await resp.text()
+            else:
+                extractor = await proxy.get_extractor(url, {}, host=host)
+                assert features.extractor_name(type(extractor)) == expected
+    run(main())
+
+
+def test_dual_accepts_vidfast(monkeypatch):
+    from extractors.movy import MovyExtractor
+
+    async def extract(self, url, **kwargs):
+        return {"destination_url": "https://cdn.example.com/a.m3u8", "request_headers": {}, "seen": url}
+
+    monkeypatch.setattr(MovyExtractor, "extract", extract)
+
+    async def public(*args, **kwargs):
+        return True
+
+    monkeypatch.setattr("services.proxy_dual.resolves_publicly", public)
+
+    async def main():
+        async with running() as (client, _):
+            result = await client.app["proxy"]._resolve_dual_spec({"extractor": "vidfast", "d": "https://vidfast.vc/movie/603"})
+            assert "cdn.example.com" in str(result)
+    run(main())
+
+
 def test_direct_links_always_work():
     async def main():
         from aiohttp import web
@@ -137,9 +182,9 @@ def test_dual_reports_a_disabled_extractor():
 # --- Servizi
 
 def test_services_in_use_stay_available():
-    assert features.enabled_services() == ["nordvpn", "wireguard"]
-    config_store.update({"tor_enabled": True, "cloudflared_auto_start": True})
-    assert set(features.enabled_services()) == {"nordvpn", "wireguard", "torproxy", "cloudflared"}
+    assert features.enabled_services() == []
+    config_store.update({"tor_enabled": True, "wg_custom_enabled": True})
+    assert set(features.enabled_services()) == {"wireguard", "torproxy"}
     assert tor_proxy.is_enabled()
     config_store.set("enabled_services", [])
     assert features.enabled_services() == []
@@ -148,19 +193,22 @@ def test_services_in_use_stay_available():
     assert not wg_tunnels.is_enabled("nordvpn") and not wg_tunnels.is_enabled("custom")
 
 
-def test_cloudflared_does_not_start_when_off(monkeypatch):
-    started = []
+def test_browser_is_off_until_turned_on(monkeypatch):
+    calls = []
 
-    async def start():
-        started.append(1)
+    async def solve(*args):
+        calls.append("flaresolverr")
 
-    monkeypatch.setattr(cloudflared_tunnel, "start", start)
-    config_store.update({"cloudflared_auto_start": True, "enabled_services": []})
-    run(cloudflared_tunnel.ensure_running())
-    assert started == []
-    config_store.set("enabled_services", ["cloudflared"])
-    run(cloudflared_tunnel.ensure_running())
-    assert started == [1]
+    monkeypatch.setattr(flaresolverr._MANAGER, "solve", solve)
+    monkeypatch.setattr(turnstile_cdp, "find_chrome", lambda: calls.append("chrome"))
+    with pytest.raises(flaresolverr.FlareSolverrError, match="turned off"):
+        run(flaresolverr.solve_cloudflare("https://vixsrc.to/movie/1", None, allow_direct=True))
+    assert run(turnstile_cdp.launch_browser()) is None
+    assert calls == []
+    config_store.set("enabled_services", ["browser"])
+    run(flaresolverr.solve_cloudflare("https://vixsrc.to/movie/1", None, allow_direct=True))
+    run(turnstile_cdp.launch_browser())
+    assert calls == ["flaresolverr", "chrome"]
 
 
 def test_turning_a_service_off_stops_it(monkeypatch):
@@ -183,7 +231,7 @@ def test_turning_a_service_off_stops_it(monkeypatch):
             for path in ("/admin/torproxy", "/admin/nordvpn"):
                 resp = await client.get(path, headers=ADMIN, allow_redirects=False)
                 assert resp.status == 302 and resp.headers["Location"] == "/admin", path
-            for path in ("/api/admin/tor/status", "/api/admin/wg/nordvpn/servers", "/api/admin/tunnel/status"):
+            for path in ("/api/admin/tor/status", "/api/admin/wg/nordvpn/servers"):
                 assert (await client.get(path, headers=ADMIN)).status == 404, path
             assert (await client.post("/api/admin/tor/start", headers=ADMIN)).status == 404
             assert (await client.get("/admin/wireguard", headers=ADMIN)).status == 200
@@ -202,7 +250,8 @@ def test_pages_show_only_what_is_on():
             select = html[html.index('id="extractorHostSelect"'):]
             values = set(re.findall(r'<option value="([a-z0-9]+)"', select[:select.index("</select>")]))
             assert values == DEFAULT | {"vixcloud"}
-            assert 'value="nordvpn"' in html and 'value="torproxy"' not in html
+            for option in ("nordvpn", "torproxy", "cwg"):
+                assert f'value="{option}"' not in html
             assert 'value="/proxy/stream"' in html
             assert '"/admin/torproxy"' in html and '"/recordings"' in html
             config_store.update({"enabled_extractors": ["voe"], "enabled_services": ["torproxy"], "dvr_enabled": True})
@@ -221,10 +270,12 @@ def test_removed_parts_are_gone():
     gone = [f"extractors/{name}.py" for name in REMOVED] + [
         "easyproxy.apk", "easyproxy.spec", "Dockerfile-hf", "termux_setup.sh",
         "scripts/build_windows_dist.py", "scripts/ppv", "services/ppv_bridge.py",
+        "services/cloudflared_tunnel.py", "routes/cloudflared.py",
     ]
     assert [path for path in gone if (ROOT / path).exists()] == []
     assert [path.name for path in (ROOT / "scripts").glob("*.mjs")] == ["cinejoy_runner.mjs"]
-    assert "happy-dom" not in (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert not re.search(r"happy-dom|cloudflared|\bnpm\b", dockerfile)
 
 
 def test_no_self_update():

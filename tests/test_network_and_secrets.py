@@ -17,7 +17,7 @@ from multidict import CIMultiDict
 import config
 import config_store
 from extractors import provider_hooks
-from services import cloudflared_tunnel, flaresolverr, sealed_urls, secure_state, wg_tunnels
+from services import flaresolverr, sealed_urls, secure_state, wg_tunnels
 from tests.test_access import API, MEDIA_ROUTES, running
 from utils import net_guard
 from utils.curl_guard import AsyncSession
@@ -259,14 +259,6 @@ class _Request:
 def test_client_ip_cannot_be_chosen(monkeypatch, remote, headers, expected):
     monkeypatch.setattr(config, "TRUSTED_PROXIES", config._parse_trusted_proxies("192.168.1.5"))
     assert config.get_client_ip(_Request(remote, *headers)) == expected
-
-
-def test_client_ip_through_integrated_tunnel(monkeypatch):
-    monkeypatch.setattr(cloudflared_tunnel, "_is_running", lambda: True)
-    headers = [("CF-Connecting-IP", "203.0.113.9"), ("X-Forwarded-For", "198.51.100.1")]
-    assert config.get_client_ip(_Request("127.0.0.1", *headers)) == "203.0.113.9"
-    monkeypatch.setattr(config, "TRUSTED_PROXIES", config._parse_trusted_proxies("192.168.1.5"))
-    assert config.get_client_ip(_Request("192.168.1.5", *headers)) == "198.51.100.1"
 
 
 @pytest.mark.parametrize("header", ["CF-Connecting-IP", "True-Client-IP", "X-Forwarded-For"])
