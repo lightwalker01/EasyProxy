@@ -7,7 +7,7 @@ import shutil
 import urllib.parse
 import threading
 import services.proxy_shared as _shared
-from services import wg_tunnels
+from services import features, wg_tunnels
 from services import tor_proxy
 from services import ram
 from services.updater import check_update_info, apply_self_update, can_self_update, is_newer_version
@@ -149,13 +149,13 @@ class HLSProxyPagesMixin:
     def _read_template(self, filename: str) -> str:
         """Funzione helper per leggere un file di template con caching."""
         if filename in self._template_cache:
-            return self._template_cache[filename]
+            return features.filter_page(self._template_cache[filename])
         template_path = os.path.join(self._template_cache_dir, filename)
         with open(template_path, "r", encoding="utf-8") as f:
             content = f.read()
         content = content.replace("{{APP_VERSION}}", APP_VERSION)
         self._template_cache[filename] = content
-        return content
+        return features.filter_page(content)
 
     async def handle_root(self, request):
         """Serve la pagina principale index.html."""
@@ -691,24 +691,12 @@ class HLSProxyPagesMixin:
         config["app_version"] = APP_VERSION
         config["warp_status"] = await self.get_warp_status()
         config["warp_ip"] = getattr(self, '_warp_ip', '')
-        config["available_extractors"] = self._get_available_extractors()
+        config.update(features.admin_state())
         config["system_stats"] = get_system_stats()
         config["active_streams"] = _shared.get_active_streams()
         from services.proxy_extractor import extractor_activity
         config["extractor_activity"] = extractor_activity()
         return web.json_response(config)
-
-    def _get_available_extractors(self):
-        import extractors.registry as _reg
-        names = []
-        suffix = "Extractor"
-        for attr_name in dir(_reg):
-            if attr_name.endswith(suffix) and attr_name != "ExtractorError":
-                cls = getattr(_reg, attr_name, None)
-                if cls is not None:
-                    short = attr_name[:-len(suffix)].lower()
-                    names.append(short)
-        return sorted(names)
 
     @admin_guard
     async def handle_admin_api_update(self, request):
@@ -722,6 +710,7 @@ class HLSProxyPagesMixin:
             "global_proxies", "transport_routes", "extractor_proxies",
             "warp_off_extractors", "proxy_off_extractors", "warp_exclude_domains_custom", "proxy_exclude_domains",
             "max_res_extractors", "max_res_mpd", "max_res_hls",
+            "enabled_extractors", "enabled_services",
             "disable_home_page",
             "dvr_enabled",
             "max_recording_duration", "recordings_retention_days",
@@ -734,12 +723,13 @@ class HLSProxyPagesMixin:
             if key in allowed_keys:
                 updates[key] = value
 
+        updates = await features.apply(updates)
         if updates:
             config_store.update(updates)
             reload_config()
             clear_proxy_affinity()
             # Invalidate extractor cache if proxy/routing/WARP settings changed
-            if any(k in updates for k in ("global_proxies", "extractor_proxies", "transport_routes", "warp_off_extractors", "proxy_off_extractors", "warp_exclude_domains_custom", "proxy_exclude_domains", "enable_warp")):
+            if any(k in updates for k in ("global_proxies", "extractor_proxies", "transport_routes", "warp_off_extractors", "proxy_off_extractors", "warp_exclude_domains_custom", "proxy_exclude_domains", "enable_warp", "enabled_extractors")):
                 self._invalidate_extractors()
                 logger.info("Extractor cache cleared due to config change")
 
@@ -982,6 +972,7 @@ class HLSProxyPagesMixin:
         return 5, []
 
     async def _run_extractor_test_job(self, headers):
+        from extractors.registry_resolver import active_hosts
         from extractors.test_urls import REMOTE_TEST_URLS_URL
 
         try:
@@ -1003,6 +994,8 @@ class HLSProxyPagesMixin:
                 _EXTRACTOR_TEST_STATE["error"] = f"Could not load test URLs from gist: {e}"
                 return
 
+            active = {"generic", *active_hosts()}
+            urls = {k: u for k, u in urls.items() if k in active}
             configured = {k: u for k, u in urls.items() if u}
             skipped = sorted(k for k, u in urls.items() if not u)
             limit, low_memory_skipped = self._extractor_test_limits(configured)

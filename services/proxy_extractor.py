@@ -22,6 +22,8 @@ from collections import deque
 import config as _config
 from yarl import URL
 from extractors.base import ExtractorError, RateLimitError
+from extractors.registry_resolver import active_hosts
+from services.features import ExtractorDisabledError
 from services.proxy_shared import seal_clearkey
 import services.extractor_subtitles as extractor_subtitles
 from utils.net_guard import reject_local_targets
@@ -292,73 +294,11 @@ class HLSProxyExtractorHandlerMixin:
                             "api_password": "(Optional) API Password if configured.",
                         },
                     },
-                    "available_hosts": [
-                        "vavoo",
-                        "vixsrc",
-                        "vixcloud (alias of vixsrc)",
-                        "ads",
-                        "sportsonline",
-                        "tvizle",
-                        "mixdrop",
-                        "voe",
-                        "streamtape",
-                        "orion",
-                        "freeshot",
-                        "doodstream",
-                        "dood",
-                        "fastream",
-                        "filelions",
-                        "filemoon",
-                        "lulustream",
-                        "okru",
-                        "streamwish",
-                        "streamhg",
-                        "supervideo",
-                        "dropload",
-                        "uqload",
-                        "vidmoly",
-                        "vidlink",
-                        "vidoza",
-                        "turbovidplay",
-                        "livetv",
-                        "f16px",
-                        "byse (alias of f16px)",
-                        "guardabest",
-                        "mediaset",
-                        "wittytv",
-                        "raiplay",
-                        "cinejoy",
-                        "movy",
-                        "fctv33",
-                        "scorezone",
-                        "matchora",
-                        "htsport",
-                        "timstreams",
-                        "streamfree",
-                        "ppv",
-                        "ntv",
-                        "streamcorner",
-                        "abyss",
-                        "partite",
-                    ],
+                    "available_hosts": active_hosts(),
                     "examples": [
-                        f"{get_public_base_url(request)}/extractor/video?d=https://vavoo.to/channel/123",
-                        f"{get_public_base_url(request)}/extractor/video?d=https://kool.to/kool-iptv/play/abc123",
-                        f"{get_public_base_url(request)}/extractor/video.m3u8?host=vavoo&d=https://custom-link.com",
-                        f"{get_public_base_url(request)}/extractor/video.mp4?host=mixdrop&d=https://mixdrop.co/e/ABC123XYZ",
-                        f"{get_public_base_url(request)}/extractor/video?host=fctv33&d=https://fctv33.stream/match/123/stream/456",
-                        f"{get_public_base_url(request)}/extractor/video.m3u8?host=scorezone&d=https://scorezonetv.live/iptv/CHANNEL_ID",
-                        f"{get_public_base_url(request)}/extractor/video.m3u8?host=htsport&d=https://htsport.me/calciohd.htm",
-                        f"{get_public_base_url(request)}/extractor/video.m3u8?host=matchora&d=https://matchora.pro/embed/channel/692391",
-                        f"{get_public_base_url(request)}/extractor/video?host=tvizle&d=https://tvizle.tr/izle/trt-1",
-                        f"{get_public_base_url(request)}/extractor/video.m3u8?host=timstreams&d=https://tim-streams.com/channel/abc",
-                        f"{get_public_base_url(request)}/extractor/video?host=streamfree&d=https://streamfree.top/player/football/new-england-patriots-vs-detroit-lions",
-                        f"{get_public_base_url(request)}/extractor/video?host=ppv&d=https://ppv.st/live/nfl-network",
-                        f"{get_public_base_url(request)}/extractor/video?host=ntv&d=https://ntv.cx/watch/raptor/ppv-31956",
-                        f"{get_public_base_url(request)}/extractor/video.m3u8?host=streamcorner&d=https://streamcorner.foo/stream/channels/cnn",
+                        f"{get_public_base_url(request)}/extractor/video.m3u8?host=vixsrc&d=https://vixsrc.to/movie/27205",
                         f"{get_public_base_url(request)}/extractor/video.m3u8?host=movy&d=https://www.movy.sx/movie/27205",
-                        f"{get_public_base_url(request)}/extractor/video.mp4?host=abyss&d=https://abysscdn.com/?v=VIDEO_ID",
-                        f"{get_public_base_url(request)}/extractor/video.m3u8?host=partite&d=https://www.partite-diretta.cc/film/tt1375666",
+                        f"{get_public_base_url(request)}/extractor/video.mp4?host=mixdrop&d=https://mixdrop.co/e/ABC123XYZ",
                         f"{get_public_base_url(request)}/extractor/video?d=BASE64_STRING",
                     ],
                 }
@@ -793,7 +733,7 @@ class HLSProxyExtractorHandlerMixin:
                 logger.info("Extractor request cancelled (client disconnected) [%s]", error_context)
                 raise
             failed = True
-            if url:
+            if url and not isinstance(e, ExtractorDisabledError):
                 _note_extract_failure(url, e)
             if isinstance(e, RateLimitError):
                 logger.warning(
@@ -823,6 +763,8 @@ class HLSProxyExtractorHandlerMixin:
                 response_headers["Retry-After"] = str(
                     max(1, int(getattr(e, "retry_after", 0) or 0))
                 )
+            elif isinstance(e, ExtractorDisabledError):
+                status_code = 403
             elif isinstance(e, ExtractorError) or "not found" in error_message or "pick failed" in error_message:
                 status_code = 404
 

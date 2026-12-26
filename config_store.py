@@ -84,8 +84,14 @@ DEFAULT_CONFIG = {
     # egress IPs, so keep that resolver direct. Cinejoy's gateway and its video
     # CDNs both work through WARP (the CDNs can 404 some datacenter ranges).
     # PPV and VidXgo reject WARP egress with HTTP 403; keep their resolvers direct.
-    "warp_off_extractors": ["sportsonline", "ppv", "htsport", "vidxgo"],
+    "warp_off_extractors": ["sportsonline", "htsport", "vidxgo"],
     "proxy_off_extractors": [],
+    # Estrattori attivi; None nei servizi significa scelta non ancora fatta (services/features.py).
+    "enabled_extractors": [
+        "ads", "cinejoy", "mixdrop", "movy", "partite", "raiplay",
+        "streamhg", "streamtape", "uqload", "vidxgo", "vixsrc",
+    ],
+    "enabled_services": None,
     "proxy_exclude_domains": [],
     # Force the highest video variant (no adaptive bitrate). Can be enabled per
     # extractor, for every MPD source, for every HLS source, or per request

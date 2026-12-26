@@ -172,7 +172,8 @@ def set_exit_country(value: str) -> str:
 
 
 def is_enabled() -> bool:
-    return bool(config_store.get("tor_enabled", False))
+    from services.features import is_service_enabled
+    return bool(config_store.get("tor_enabled", False)) and is_service_enabled("torproxy")
 
 
 def set_enabled(value: bool) -> None:

@@ -31,6 +31,7 @@ from services.proxy_shared import (
 from services.dual import service as dual_service
 from services.dual.security import resolves_publicly, valid_public_url
 from services.dual.video import video_track_id
+from services.features import ExtractorDisabledError
 from utils.hls_master import attributes, is_master, master_entries
 
 
@@ -388,6 +389,8 @@ class HLSProxyDualMixin:
             }
         except DualLinksError:
             raise
+        except ExtractorDisabledError as exc:
+            raise DualLinksError(403, str(exc)) from exc
         except Exception as exc:
             raise DualLinksError(502, f"extractor failed: {type(exc).__name__}: {exc}") from exc
         finally:

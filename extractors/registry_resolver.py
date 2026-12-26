@@ -37,6 +37,7 @@ from config import (
 from extractors.base import ExtractorError
 from extractors.generic import GenericHLSExtractor
 from extractors.registry_imports import *
+from services.features import is_extractor_enabled, extractor_name, require_extractor
 # Single source of truth for the mirror frontends, defined next to the extractor
 # itself (extractors/vavoo.py) so the two can't drift apart. Tuple, not list: it
 # is a fixed shared constant imported by reference — any importer could
@@ -320,14 +321,6 @@ _ENTRIES = (
     _Entry("streamfree", StreamFreeExtractor, hosts=("streamfree", "strmfree"),
            match=_any_of(_sub("streamfree.top/player/", lower=True), _sub("strmfree.st/embed/", lower=True)),
            url_proxy="url", key_name="streamfree"),
-    _Entry("ppv", PPVExtractor, hosts=("ppv",),
-           match=_any_of(*[_host_endswith(domain) for domain in
-                           ("ppv.st", "ppv.tj", "ppvs.pk", "ppv.rw", "ppv.ms", "ppv.bi", "ppv.ug")]),
-           url_proxy="url", key_name="ppv"),
-    # Same provider as ppv.st, served through the same runner and bridge.
-    _Entry("ntv", NTVExtractor, hosts=("ntv", "ntvs"),
-           match=_any_of(_host_endswith("ntv.cx"), _host_endswith("ntvs.cx")),
-           url_proxy="url", key_name="ntv"),
     _Entry("streamcorner", StreamcornerExtractor, hosts=("streamcorner", "strmcrnr"),
            match=_any_of(_host_endswith("streamcorner.foo"),
                          _host_endswith("streamcorner.cloud"),
@@ -362,6 +355,12 @@ def _entry_for_host(host: str):
     if host.startswith("cinejoy."):
         return _BY_NAME["cinejoy"]
     return None
+
+
+def active_hosts() -> list[str]:
+    """``?host=`` aliases of the extractors turned on in the admin panel."""
+    return [alias for entry in _ENTRIES if entry.cls is not None
+            and is_extractor_enabled(extractor_name(entry.cls)) for alias in entry.hosts]
 
 
 async def resolve_extractor(self, url: str, request_headers: dict, host: str = None, bypass_warp: bool = False):
@@ -437,6 +436,7 @@ def _cached(self, key_name: str, cls, request_headers, proxy_list, bypass_warp, 
 
 def _instance(self, entry, request_headers, bypass_warp, url=None, host=None):
     """Build (or reuse) the extractor for a host alias or an auto-detected URL."""
+    require_extractor(entry.cls)
     if host is not None:
         target = entry.host_proxy or host
         if target == "url":
@@ -465,4 +465,4 @@ def _generic_instance(self, request_headers, bypass_warp):
                    _build_proxy_list(None, "generic"), bypass_warp)
 
 
-__all__ = ["resolve_extractor", "ExtractorError"]
+__all__ = ["active_hosts", "resolve_extractor", "ExtractorError"]

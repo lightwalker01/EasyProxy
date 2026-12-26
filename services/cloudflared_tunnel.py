@@ -633,6 +633,9 @@ async def stop(manual: bool = True) -> dict:
 
 async def ensure_running() -> None:
     cfg = get_tunnel_config()
+    from services.features import is_service_enabled
+    if not is_service_enabled("cloudflared"):
+        return
     if not cfg["auto_start"] or _stopped_manually or _is_running():
         return
     try:

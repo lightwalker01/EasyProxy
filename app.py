@@ -22,6 +22,7 @@ from services import wg_tunnels
 from services import tor_proxy
 from services import cloudflare_dns
 from services import cloudflared_tunnel
+from services.features import service_middleware
 from services import log_maintenance
 from services.recording_manager import RecordingManager
 from routes.recordings import setup_recording_routes
@@ -49,7 +50,7 @@ def create_app():
 
     # DUAL is part of the main EasyProxy process; there is no child aiohttp app.
     app = web.Application(
-        middlewares=[sealed_url_middleware, dual_service.dual_middleware],
+        middlewares=[sealed_url_middleware, service_middleware, dual_service.dual_middleware],
         client_max_size=4 * 1024 * 1024,
     )
     app.on_response_prepare.append(expose_range_headers)

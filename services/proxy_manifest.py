@@ -32,6 +32,7 @@ from services.proxy_shared import (
     safe_log_route,
 )
 import services.extractor_subtitles as extractor_subtitles
+from services.features import ExtractorDisabledError
 from utils.net_guard import reject_local_targets
 
 
@@ -975,6 +976,9 @@ class HLSProxyManifestHandlerMixin:
                     )
                     return web.Response(text="Re-extraction failed", status=502)
 
+        except ExtractorDisabledError as e:
+            logger.warning("%s", e)
+            return web.Response(text=str(e), status=403)
         except Exception as e:
             error_msg = str(e).lower()
             is_expired_embed = is_expired_embed_error(error_msg)
