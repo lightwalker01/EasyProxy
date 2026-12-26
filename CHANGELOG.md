@@ -12,8 +12,9 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 - Tor e tunnel Cloudflare sono spenti, a meno che non fossero già in uso.
 
 ### Rimosso
-- Estrattori `ppv` e `ntv`, insieme alla libreria `happy-dom` che serviva solo a loro.
-- `easyproxy.apk`: plugin Android dell'autore, non usato dal server.
+- Estrattori `ppv`, `ntv`, `vidfast`, `embedst` e `timstreams`, con la libreria `happy-dom`. I film e le serie di `vidfast` sono anche in `movy`.
+- `easyproxy.apk` e i file per Windows, Termux e Hugging Face: questo fork si usa solo con Docker.
+- Aggiornamento automatico del programma. Resta l'avviso di nuova versione.
 
 ### Aggiornamento
 - Un estrattore spento risponde 403 con un messaggio che lo dice. Se ne usavi uno fuori dall'elenco, accendilo dal pannello.
