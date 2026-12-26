@@ -10,7 +10,7 @@ import services.proxy_shared as _shared
 from services import features, wg_tunnels
 from services import tor_proxy
 from services import ram
-from services.updater import check_update_info, apply_self_update, can_self_update, is_newer_version
+from services.updater import check_update_info, is_newer_version
 from services.proxy_shared import (
     logger, web, APP_VERSION, admin_guard, api_guard,
     check_password, check_admin_password, get_client_ip, PlaylistBuilder, ClientSession, ClientTimeout,
@@ -170,12 +170,10 @@ class HLSProxyPagesMixin:
             # Determine version status class
             is_outdated = is_newer_version(self.latest_version, APP_VERSION)
             version_status_class = "outdated" if is_outdated else ""
-            update_link_class = "outdated" if (can_self_update() and is_outdated) else ""
 
             html_content = html_content.replace("{{APP_VERSION}}", APP_VERSION)
             html_content = html_content.replace("{{LATEST_VERSION}}", self.latest_version)
             html_content = html_content.replace("{{VERSION_STATUS_CLASS}}", version_status_class)
-            html_content = html_content.replace("{{UPDATE_LINK_CLASS}}", update_link_class)
             self.warp_status = await self.get_warp_status()
             html_content = html_content.replace("{{WARP_STATUS}}", self.warp_status)
             return web.Response(text=html_content, content_type="text/html")
@@ -334,12 +332,10 @@ class HLSProxyPagesMixin:
             # Determine version status class
             is_outdated = is_newer_version(self.latest_version, APP_VERSION)
             version_status_class = "outdated" if is_outdated else ""
-            update_link_class = "outdated" if (can_self_update() and is_outdated) else ""
 
             html_content = html_content.replace("{{APP_VERSION}}", APP_VERSION)
             html_content = html_content.replace("{{LATEST_VERSION}}", self.latest_version)
             html_content = html_content.replace("{{VERSION_STATUS_CLASS}}", version_status_class)
-            html_content = html_content.replace("{{UPDATE_LINK_CLASS}}", update_link_class)
             self.warp_status = await self.get_warp_status()
             html_content = html_content.replace("{{WARP_STATUS}}", self.warp_status)
             return web.Response(text=html_content, content_type="text/html")
@@ -626,7 +622,6 @@ class HLSProxyPagesMixin:
                 "{{SECURITY_NOTICE}}",
                 f'<p class="security-notice" role="alert">{notice}</p>' if notice else "",
             )
-            html = html.replace("{{UPDATE_BUTTON_STYLE}}", "" if can_self_update() else "display:none !important;")
             return web.Response(text=html, content_type="text/html")
         except Exception as e:
             logger.error(f"Error loading admin page: {e}")
@@ -914,11 +909,6 @@ class HLSProxyPagesMixin:
     async def handle_admin_api_update_check(self, request):
         info = await check_update_info()
         return web.json_response(info)
-
-    @admin_guard
-    async def handle_admin_api_update_apply(self, request):
-        success, message = await apply_self_update()
-        return web.json_response({"success": success, "message": message})
 
     @admin_guard
     async def handle_admin_api_test_extractors(self, request):

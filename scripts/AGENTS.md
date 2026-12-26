@@ -1,5 +1,8 @@
 # AGENTS.md — Node runner contract (`scripts/*.mjs`)
 
+> In questo fork resta solo `cinejoy_runner.mjs`: gli altri runner, `happy-dom` e la
+> versione per Windows citati sotto sono stati tolti.
+
 Rules for every Node helper invoked by Python through
 `extractors/node_runner.py::run_node_runner`. They exist because the same
 mistakes kept coming back (TLS fingerprints, proxies, loopback, stdout).
