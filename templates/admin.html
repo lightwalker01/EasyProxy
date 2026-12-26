@@ -469,10 +469,21 @@
             </div>
         </div>
 
+        <!-- Active Features (services/features.py) -->
+        <div class="card card-wide" id="features-card">
+            <h2><span class="icon">🧩</span> Active Features</h2>
+            <p class="help-text">Click to turn on or off. What is off cannot be used and disappears from the other lists, pages and menus; its settings are kept.</p>
+            <p class="help-text" style="margin-top:12px"><strong>Services</strong> — turning one off also stops it. Turning it on only makes it available: start it from its own page or card.</p>
+            <div id="services-list" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+            <p class="help-text" style="margin-top:12px"><strong>Extractors</strong> — <span id="extractors-count"></span></p>
+            <div id="extractors-list" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+            <button class="btn btn-sm" style="margin-top:12px;background:var(--surface);border:1px solid var(--border-primary);color:var(--text-muted);cursor:pointer" onclick="resetExtractors()">Restore default extractors</button>
+        </div>
+
         <!-- Extractor Health Check -->
         <div class="card card-wide">
             <h2><span class="icon">🧪</span> Extractor Health Check</h2>
-            <p class="help-text">Runs every extractor against a real sample link from <code>extractors/extractor_test_urls.json</code>; empty ones are skipped.</p>
+            <p class="help-text">Runs every active extractor against a real sample link from <code>extractors/extractor_test_urls.json</code>; empty ones are skipped.</p>
             <p class="help-text">If an extractor fails, first try assigning a proxy to it under <strong>Per-Extractor Proxies</strong> (some hosts are geo/IP blocked). Only if it still fails after that, open an issue on <a href="https://github.com/realbestia1/EasyProxy/issues" target="_blank" rel="noopener">GitHub</a>.</p>
             <button class="btn btn-primary btn-sm" onclick="runExtractorTests()" id="extractors-test-btn">🧪 Test Extractors</button>
             <div id="extractors-test-result" class="speedtest-results" style="display:none;font-size:0.75rem;margin-top:12px"></div>
@@ -660,7 +671,7 @@
         </div>
 
         <!-- DVR -->
-        <div class="card">
+        <div class="card" id="dvr-card">
             <h2><span class="icon">📹</span> DVR Recording</h2>
             <div class="row">
                 <label>Enabled</label>
@@ -1005,11 +1016,7 @@ async function loadConfig() {
         updateSpeedtestButtons(config);
         renderTransportRoutes();
         extractorProxies = config.extractor_proxies || {};
-        renderExtractorProxies();
-        populateExtractorSelect(config.available_extractors || []);
-        renderWarpOffToggles(config.available_extractors || [], config.warp_off_extractors || []);
-        renderProxyOffToggles(config.available_extractors || [], config.proxy_off_extractors || []);
-        renderMaxResToggles(config.available_extractors || [], config.max_res_extractors || []);
+        renderFeatures();
         setToggle('max-res-mpd-toggle', config.max_res_mpd || false);
         setToggle('max-res-hls-toggle', config.max_res_hls || false);
         renderExcludeDomains();
@@ -1057,10 +1064,67 @@ async function loadConfig() {
     }
 }
 
+function featureChip(name, active, onclick) {
+    const btn = document.createElement('span');
+    btn.className = 'warp-off-chip' + (active ? '' : ' off');
+    btn.textContent = name + (active ? ' ✅' : ' 🚫');
+    btn.onclick = onclick;
+    return btn;
+}
+
+// Redraws the Active Features card and every list that depends on it.
+function renderFeatures() {
+    const available = config.available_extractors || [];
+    const services = (config.services || []).map(s => ({...s, toggle: () => toggleService(s.name)}));
+    services.push({label: 'DVR Recording', enabled: !!config.dvr_enabled, toggle: toggleDvr});
+    document.getElementById('services-list').replaceChildren(
+        ...services.map(s => featureChip(s.label, s.enabled, s.toggle)));
+    const all = config.all_extractors || [];
+    document.getElementById('extractors-list').replaceChildren(
+        ...all.map(name => featureChip(name, available.includes(name), () => toggleExtractor(name))));
+    document.getElementById('extractors-count').textContent = available.length + ' of ' + all.length + ' active';
+
+    const tunnel = (config.services || []).find(s => s.name === 'cloudflared');
+    document.getElementById('tunnel-card').style.display = tunnel && !tunnel.enabled ? 'none' : '';
+    document.getElementById('dvr-card').style.display = config.dvr_enabled ? '' : 'none';
+    setToggle('dvr-toggle', !!config.dvr_enabled);
+
+    renderExtractorProxies();
+    populateExtractorSelect(available);
+    renderWarpOffToggles(available, config.warp_off_extractors || []);
+    renderProxyOffToggles(available, config.proxy_off_extractors || []);
+    renderMaxResToggles(available, config.max_res_extractors || []);
+}
+
+async function saveExtractors(list) {
+    if (!await saveField('enabled_extractors', list)) return;
+    config.available_extractors = (config.all_extractors || []).filter(name => list.includes(name));
+    renderFeatures();
+}
+
+function toggleExtractor(name) {
+    const current = config.available_extractors || [];
+    return saveExtractors(current.includes(name) ? current.filter(x => x !== name) : [...current, name]);
+}
+
+function resetExtractors() {
+    return saveExtractors(config.default_extractors || []);
+}
+
+async function toggleService(name) {
+    const services = (config.services || []).map(s => s.name === name ? {...s, enabled: !s.enabled} : s);
+    if (!await saveField('enabled_services', services.filter(s => s.enabled).map(s => s.name))) return;
+    config.services = services;
+    renderFeatures();
+    refreshTunnelStatus();
+}
+
 function renderExtractorProxies() {
     const container = document.getElementById('extractor-proxies-list');
     container.innerHTML = '';
+    const available = config.available_extractors || [];
     for (const name of Object.keys(extractorProxies).sort((a, b) => a.localeCompare(b))) {
+        if ((config.all_extractors || []).includes(name) && !available.includes(name)) continue;
         const entry = extractorProxies[name];
         let isFile = false, value = '';
         if (typeof entry === 'string') { value = entry; }
@@ -1180,6 +1244,7 @@ async function saveField(key, value) {
     });
     if (resp.ok) { config[key] = value; toast('✓ Saved: ' + humanizeKey(key)); }
     else { toast('✗ Failed: ' + humanizeKey(key), 'error'); }
+    return resp.ok;
 }
 
 function toggleExtractorProxyMode() {
@@ -1410,8 +1475,9 @@ async function removeExtractorProxy(name) {
 
 async function toggleDvr() {
     const newVal = !config.dvr_enabled;
-    await saveField('dvr_enabled', newVal);
-    setToggle('dvr-toggle', newVal);
+    if (!await saveField('dvr_enabled', newVal)) return;
+    config.dvr_enabled = newVal;
+    renderFeatures();
 }
 
 async function toggleHomePage() {

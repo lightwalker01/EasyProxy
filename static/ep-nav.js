@@ -22,6 +22,10 @@
         ],
     ];
 
+    // Voci spente in Settings, Active Features (services/features.py).
+    const hidden = window.EP_HIDDEN || [];
+    groups.forEach((group, index) => { groups[index] = group.filter(item => !hidden.includes(item.href)); });
+
     const params = new URLSearchParams(window.location.search);
     const password = params.get('api_password');
     const suffix = password ? '?api_password=' + encodeURIComponent(password) : '';

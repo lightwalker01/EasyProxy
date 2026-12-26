@@ -75,7 +75,9 @@ _TEMPLATES_DIR = os.path.join(_RESOURCE_DIR, "templates")
 def read_template(name: str) -> str:
     """Read a template file with the shared {{APP_VERSION}} substitution."""
     with open(os.path.join(_TEMPLATES_DIR, name), "r", encoding="utf-8") as handle:
-        return handle.read().replace("{{APP_VERSION}}", APP_VERSION)
+        html = handle.read().replace("{{APP_VERSION}}", APP_VERSION)
+    from services.features import filter_page
+    return filter_page(html)
 
 
 def json_response(payload, status=200):

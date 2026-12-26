@@ -197,7 +197,9 @@ def get_bind(slot: str) -> str:
 
 
 def is_enabled(slot: str) -> bool:
-    return bool(config_store.get(SLOT_KEYS[slot]["enabled"], False))
+    from services.features import is_service_enabled
+    service = "nordvpn" if slot == "nordvpn" else "wireguard"
+    return bool(config_store.get(SLOT_KEYS[slot]["enabled"], False)) and is_service_enabled(service)
 
 
 def set_enabled(slot: str, value: bool) -> None:
