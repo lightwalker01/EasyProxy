@@ -4,6 +4,23 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è la 
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
+## v2.15.21-h3: funzioni attive
+
+### Novità
+- Settings → Active Features: si sceglie quali estrattori e servizi sono attivi. Ciò che è spento non si può usare e sparisce da elenchi, pagine e menu; le sue impostazioni restano salvate.
+- Di partenza sono attivi solo gli estrattori per film e serie: `ads`, `cinejoy`, `mixdrop`, `movy`, `partite`, `raiplay`, `streamhg`, `streamtape`, `uqload`, `vidxgo`, `vixsrc`. I link diretti funzionano sempre.
+- Tor e tunnel Cloudflare sono spenti, a meno che non fossero già in uso.
+
+### Rimosso
+- Estrattori `ppv` e `ntv`, insieme alla libreria `happy-dom` che serviva solo a loro.
+- `easyproxy.apk`: plugin Android dell'autore, non usato dal server.
+
+### Aggiornamento
+- Un estrattore spento risponde 403 con un messaggio che lo dice. Se ne usavi uno fuori dall'elenco, accendilo dal pannello.
+
+### Note
+- Immagine: `ghcr.io/lightwalker01/easyproxy:v2.15.21-h3`, solo `linux/amd64`.
+
 ## v2.15.21-h2: rete, accessi e log
 
 ### Correzioni

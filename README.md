@@ -4,6 +4,8 @@
 > È un progetto esclusivamente personale e a scopo didattico: non è affiliato all'autore originale, non offre istanze pubbliche né supporto.
 > Il codice originale e i relativi crediti appartengono ai rispettivi autori. Le istruzioni che seguono si riferiscono al progetto originale: l'eseguibile per Windows e lo script per Termux installano quello, non questo fork.
 > Le differenze di ogni versione sono in [`CHANGELOG.md`](CHANGELOG.md).
+>
+> **Di partenza sono attivi solo gli estrattori per film e serie.** Gli altri, e servizi come Tor o il tunnel Cloudflare, si accendono in Settings → Active Features. `ppv` e `ntv` non sono disponibili.
 
 **Immagine Docker del fork** (solo `linux/amd64`): `ghcr.io/lightwalker01/easyproxy`
 
