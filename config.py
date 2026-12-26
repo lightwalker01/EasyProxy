@@ -986,7 +986,7 @@ def _parse_trusted_proxies(raw):
 
 
 # Reverse proxy (IP o reti, separati da virgole) di cui accettare le intestazioni
-# con l'IP del client. Il loopback, usato dal tunnel integrato, è sempre ammesso.
+# con l'IP del client. Il loopback è sempre ammesso.
 TRUSTED_PROXIES = _parse_trusted_proxies(os.environ.get("TRUSTED_PROXIES"))
 
 
@@ -1010,13 +1010,6 @@ def _is_trusted_proxy(ip):
     ))
 
 
-def _tunnel_is_running():
-    """True se è attivo il tunnel Cloudflare integrato, che si collega dal loopback."""
-    import sys
-    tunnel = sys.modules.get("services.cloudflared_tunnel")
-    return tunnel is not None and tunnel._is_running()
-
-
 def get_client_ip(request):
     """IP del client. Le intestazioni valgono solo se arrivano da un proxy fidato.
 
@@ -1027,12 +1020,6 @@ def get_client_ip(request):
     peer = _parse_ip(request.remote)
     if not _is_trusted_proxy(peer):
         return request.remote
-
-    # Cloudflare sovrascrive questa intestazione: è affidabile solo attraverso il tunnel.
-    if peer.is_loopback and _tunnel_is_running():
-        ip = _parse_ip(request.headers.get("CF-Connecting-IP"))
-        if ip is not None:
-            return str(ip)
 
     getall = getattr(request.headers, "getall", None)
     values = getall("X-Forwarded-For", []) if getall else [request.headers.get("X-Forwarded-For") or ""]
@@ -1230,8 +1217,6 @@ def get_system_stats():
             return "wgx"
         if "warp" in value:
             return "warp"
-        if "cloudflared" in value:
-            return "cloudflared"
         return "other"
 
     def _process_snapshot(process, role: str, memory_info) -> dict:

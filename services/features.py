@@ -22,9 +22,10 @@ SERVICES = {
     "nordvpn": ("NordVPN", "nordvpn_enabled", ("/admin/nordvpn", "/api/admin/wg/nordvpn")),
     "wireguard": ("Custom WireGuard", "wg_custom_enabled", ("/admin/wireguard", "/api/admin/wg/custom")),
     "torproxy": ("Tor", "tor_enabled", ("/admin/torproxy", "/api/admin/tor")),
-    "cloudflared": ("Cloudflare Tunnel", "cloudflared_auto_start", ("/api/admin/tunnel",)),
+    # Chromium e FlareSolverr: partono da soli quando un sito chiede una verifica.
+    "browser": ("Browser solver", None, ()),
 }
-_DEFAULT_SERVICES = frozenset({"nordvpn", "wireguard"})
+BROWSER_OFF = "Browser solver is turned off in Settings, Active Features"
 # Valori delle opzioni "Proxy route" nelle pagine.
 _PROXY_OPTIONS = {"torproxy": "torproxy", "nordvpn": "nordvpn", "cwg": "wireguard"}
 _OPTION = re.compile(r'[ \t]*<option value="([a-z0-9]+)"[^>]*>[^<]*</option>[ \t]*\r?\n?')
@@ -80,9 +81,8 @@ def enabled_services() -> list[str]:
     values = config_store.get("enabled_services", None)
     if isinstance(values, (list, tuple)):
         return _known_services(values)
-    # Prima scelta non ancora fatta: resta disponibile ciò che era già in uso.
-    in_use = {name for name, (_, key, _) in SERVICES.items() if config_store.get(key, False)}
-    return _known_services(_DEFAULT_SERVICES | in_use)
+    # Prima scelta non ancora fatta: resta disponibile solo ciò che era già in uso.
+    return [name for name, (_, key, _) in SERVICES.items() if key and config_store.get(key, False)]
 
 
 def is_service_enabled(name: str) -> bool:
@@ -90,12 +90,12 @@ def is_service_enabled(name: str) -> bool:
 
 
 async def _stop_service(name: str) -> None:
-    from services import cloudflared_tunnel, tor_proxy, wg_tunnels
+    from services import tor_proxy, wg_tunnels
+    if name == "browser":
+        return  # si chiude da solo alla fine di ogni verifica
     config_store.set(SERVICES[name][1], False)
     if name == "torproxy":
         await tor_proxy.stop()
-    elif name == "cloudflared":
-        await cloudflared_tunnel.stop()
     else:
         await wg_tunnels.disconnect("nordvpn" if name == "nordvpn" else "custom")
 
@@ -183,7 +183,7 @@ def filter_page(html: str) -> str:
 
 
 __all__ = [
-    "ExtractorDisabledError", "SERVICES", "admin_state", "all_extractors", "apply",
+    "BROWSER_OFF", "ExtractorDisabledError", "SERVICES", "admin_state", "all_extractors", "apply",
     "enabled_extractors", "enabled_services", "filter_page", "is_extractor_enabled",
     "is_service_enabled", "require_extractor", "service_middleware",
 ]

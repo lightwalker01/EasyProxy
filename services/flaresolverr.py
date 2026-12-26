@@ -45,6 +45,8 @@ from urllib.parse import urlparse, urlsplit
 
 import aiohttp
 
+from services.features import BROWSER_OFF, is_service_enabled
+
 from utils.net_guard import is_blocked
 
 import psutil
@@ -1009,6 +1011,10 @@ async def solve_cloudflare(
     if is_blocked(url):
 
         raise FlareSolverrError("Target not allowed")
+
+    if not is_service_enabled("browser"):
+
+        raise FlareSolverrError(BROWSER_OFF)
 
     return await _MANAGER.solve(
 

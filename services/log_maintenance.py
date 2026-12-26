@@ -1,6 +1,6 @@
 """Dimensione massima dei log che i processi esterni scrivono su disco.
 
-Tor, cloudflared, wireproxy e Chromium tengono il file aperto in aggiunta: il
+Tor, wireproxy e Chromium tengono il file aperto in aggiunta: il
 file si accorcia sul posto, conservando la parte finale, senza riavviarli.
 """
 
@@ -9,7 +9,7 @@ import logging
 import os
 
 import config_store
-from services import cloudflared_tunnel, tor_proxy, wg_tunnels
+from services import tor_proxy, wg_tunnels
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +22,6 @@ def log_files() -> list[str]:
     return [
         os.getenv("WG_LOG_FILE") or "/var/log/wireproxy.log",
         *(wg_tunnels.log_path(slot) for slot in wg_tunnels.SLOTS),
-        str(cloudflared_tunnel.LOG_PATH),
         tor_proxy.TOR_LOG_PATH,
         os.path.join(config_store.CONFIG_DIR, "chrome-solver.log"),
     ]
