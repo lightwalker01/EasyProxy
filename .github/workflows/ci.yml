@@ -110,6 +110,19 @@ jobs:
           sleep 30
           curl -sf -o /dev/null "http://127.0.0.1:${PORT}/health"
 
+      # Senza undici Cinejoy uscirebbe in diretta anche con WARP attivo.
+      - name: Programmi usati dal server
+        run: |
+          set -euo pipefail
+          docker exec -w /app easyproxy sh -ec '
+            node --version | grep "^v26\."
+            printf "import { ProxyAgent, fetch } from \"undici\"; new ProxyAgent(\"http://127.0.0.1:9\"); if (!fetch) process.exit(1);" > scripts/ci_undici.mjs
+            node scripts/ci_undici.mjs
+            ffmpeg -version | head -1
+            wireproxy --version
+            command -v chromium chromedriver tor'
+          docker image inspect "${IMAGE}" --format 'Dimensione: {{.Size}}'
+
       - name: Riepilogo
         if: always()
         run: |
