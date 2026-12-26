@@ -37,7 +37,7 @@ from config import (
 from extractors.base import ExtractorError
 from extractors.generic import GenericHLSExtractor
 from extractors.registry_imports import *
-from services.features import is_extractor_enabled, extractor_name, require_extractor
+from services.features import ExtractorDisabledError, is_extractor_enabled, extractor_name, require_extractor
 # Single source of truth for the mirror frontends, defined next to the extractor
 # itself (extractors/vavoo.py) so the two can't drift apart. Tuple, not list: it
 # is a fixed shared constant imported by reference — any importer could
@@ -272,8 +272,10 @@ _ENTRIES = (
     _Entry("vidlink", VidLinkExtractor, hosts=("vidlink",),
            match=_rex(r"vidlink\.pro/(?:movie/|tv/)", re.IGNORECASE),
            url_proxy="vidlink.pro"),
-    _Entry("movy", MovyExtractor, hosts=("movy", "movy.sx"),
-           match=_rex(r"(?:www\.)?movy\.sx/(?:watch/)?(?:movie|tv)/", re.IGNORECASE),
+    # vidfast.vc ha lo stesso catalogo: il suo estrattore è stato tolto da questo fork.
+    _Entry("movy", MovyExtractor, hosts=("movy", "movy.sx", "vidfast", "vidfast.vc"),
+           match=_any_of(_rex(r"(?:www\.)?movy\.sx/(?:watch/)?(?:movie|tv)/", re.IGNORECASE),
+                         _rex(r"(?:www\.)?vidfast\.vc/(?:movie|tv)/", re.IGNORECASE)),
            url_proxy="movy.sx", key_name="movy"),
     _Entry("cinejoy", CinejoyExtractor, hosts=("cinejoy",),
            match=_rex(r"(?:www\.)?cinejoy\.[a-z]{2,}/", re.IGNORECASE),
@@ -344,6 +346,23 @@ def _entry_for_host(host: str):
     return None
 
 
+# Estrattori tolti da questo fork: un errore chiaro al posto del generico, che
+# restituirebbe la pagina web come se fosse un video.
+_REMOVED = {
+    "ppv": (("ppv",), ("ppv.st", "ppv.tj", "ppvs.pk", "ppv.rw", "ppv.ms", "ppv.bi", "ppv.ug")),
+    "ntv": (("ntv", "ntvs"), ("ntv.cx", "ntvs.cx")),
+    "embedst": (("embedst", "embedsports", "embed.st", "embedsports.top", "streamed", "streamed.pk"),
+                ("embed.st", "embedsports.top", "streamed.pk")),
+    "timstreams": (("timstreams", "tim-streams"), ("tim-streams.com", "ehgembxe.cfd")),
+}
+
+
+def _reject_removed(host: str | None, url_host: str) -> None:
+    for name, (aliases, domains) in _REMOVED.items():
+        if host in aliases or any(url_host == d or url_host.endswith(f".{d}") for d in domains):
+            raise ExtractorDisabledError(f"Extractor '{name}' has been removed from this fork")
+
+
 def active_hosts() -> list[str]:
     """``?host=`` aliases of the extractors turned on in the admin panel."""
     return [alias for entry in _ENTRIES if entry.cls is not None
@@ -359,6 +378,7 @@ async def resolve_extractor(self, url: str, request_headers: dict, host: str = N
             entry = _entry_for_host(host)
             if entry is not None:
                 return _instance(self, entry, request_headers, bypass_warp, url=url, host=host)
+            _reject_removed(host, "")
 
         # 2. Auto-detection basata sull'URL
         parsed_url = urllib.parse.urlparse(url)
@@ -396,6 +416,7 @@ async def resolve_extractor(self, url: str, request_headers: dict, host: str = N
         if any(path_lower.endswith(ext) for ext in _MEDIA_EXTENSIONS):
             return _generic_instance(self, request_headers, bypass_warp)
 
+        _reject_removed(None, ads_host)
         for entry in _ENTRIES:
             if entry.match is not None and entry.match(url, parsed_url):
                 return _instance(self, entry, request_headers, bypass_warp, url=url)

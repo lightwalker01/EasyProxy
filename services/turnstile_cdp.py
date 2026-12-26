@@ -579,6 +579,11 @@ async def launch_browser(
     The other CDP resolvers reuse this so the profile, the RAM guard and the
     headless fallback behave the same everywhere.
     """
+    from services.features import BROWSER_OFF, is_service_enabled
+    if not is_service_enabled("browser"):
+        logger.warning("%s: %s", label, BROWSER_OFF)
+        return None
+
     chrome = find_chrome()
     if not chrome:
         logger.warning("%s: Chrome non trovato (TURNSTILE_CHROME_PATH)", label)
