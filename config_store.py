@@ -83,7 +83,7 @@ DEFAULT_CONFIG = {
     # Sportsonline's player serves a Cloudflare Turnstile-gated variant to WARP
     # egress IPs, so keep that resolver direct. Cinejoy's gateway and its video
     # CDNs both work through WARP (the CDNs can 404 some datacenter ranges).
-    # PPV and VidXgo reject WARP egress with HTTP 403; keep their resolvers direct.
+    # VidXgo rejects WARP egress with HTTP 403; keep their resolvers direct.
     "warp_off_extractors": ["sportsonline", "htsport", "vidxgo"],
     "proxy_off_extractors": [],
     # Estrattori attivi; None nei servizi significa scelta non ancora fatta (services/features.py).

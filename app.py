@@ -157,7 +157,6 @@ def create_app():
     app.router.add_post('/api/admin/extractors/test', proxy.handle_admin_api_test_extractors)
     app.router.add_get('/api/admin/extractors/test', proxy.handle_admin_api_test_extractors_status)
     app.router.add_get('/api/admin/update/check', proxy.handle_admin_api_update_check)
-    app.router.add_post('/api/admin/update/apply', proxy.handle_admin_api_update_apply)
     # Setup recording/DVR routes
     setup_recording_routes(app, recording_manager)
     # NordVPN / custom WireGuard SOCKS5 tunnels + their admin panels
@@ -213,25 +212,6 @@ def main():
     if sys.platform == 'win32':
         # Silenzia il logger di asyncio per evitare spam di ConnectionResetError
         logging.getLogger('asyncio').setLevel(logging.CRITICAL)
-        try:
-            from services.updater import cleanup_old_update_files
-            cleanup_old_update_files()
-        except Exception:
-            pass
-
-    if "--update" in sys.argv:
-        print("Controllo aggiornamenti EasyProxy...")
-        from services.updater import check_update_info, apply_self_update
-        info = asyncio.run(check_update_info())
-        if info.get("update_available"):
-            print(f"Nuova versione disponibile: v{info['latest_version']} (attuale: v{info['current_version']})")
-            print("Download dell'aggiornamento e riavvio...")
-            success, msg = asyncio.run(apply_self_update())
-            print(msg)
-            sys.exit(0 if success else 1)
-        else:
-            print(f"EasyProxy e' gia' aggiornato all'ultima versione (v{info['current_version']}).")
-            sys.exit(0)
 
     logger.info("🚀 Starting HLS Proxy Server...")
     logger.info("📡 Server available at: http://localhost:%s", PORT)
