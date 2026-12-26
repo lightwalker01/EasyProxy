@@ -13,6 +13,7 @@ from services import cloudflared_tunnel, features, tor_proxy, wg_tunnels
 from tests.test_access import API, running
 
 ROOT = Path(__file__).resolve().parent.parent
+REMOVED = {"ppv", "ntv", "vidfast", "embedst", "timstreams"}
 ADMIN = {"x-admin-password": "test-admin"}
 DEFAULT = {"ads", "cinejoy", "mixdrop", "movy", "partite", "raiplay", "streamhg",
            "streamtape", "uqload", "vidxgo", "vixsrc"}
@@ -33,7 +34,7 @@ def test_defaults():
     assert set(features.enabled_extractors()) == DEFAULT
     known = set(features.all_extractors())
     assert DEFAULT < known and {"voe", "vavoo", "sportsonline"} <= known
-    assert not {"ppv", "ntv"} & known
+    assert not REMOVED & known
     # Un estrattore nuovo dell'originale non è nell'elenco, quindi resta spento.
     assert not features.is_extractor_enabled("nuovo")
 
@@ -216,5 +217,26 @@ def test_pages_show_only_what_is_on():
 
 
 def test_removed_parts_are_gone():
-    assert not (ROOT / "easyproxy.apk").exists()
+    """Un cherry-pick dall'originale non deve riportare ciò che è stato tolto."""
+    gone = [f"extractors/{name}.py" for name in REMOVED] + [
+        "easyproxy.apk", "easyproxy.spec", "Dockerfile-hf", "termux_setup.sh",
+        "scripts/build_windows_dist.py", "scripts/ppv", "services/ppv_bridge.py",
+    ]
+    assert [path for path in gone if (ROOT / path).exists()] == []
+    assert [path.name for path in (ROOT / "scripts").glob("*.mjs")] == ["cinejoy_runner.mjs"]
     assert "happy-dom" not in (ROOT / "Dockerfile").read_text(encoding="utf-8")
+
+
+def test_no_self_update():
+    from services import updater
+
+    assert not hasattr(updater, "apply_self_update")
+
+    async def main():
+        async with running() as (client, _):
+            assert (await client.post("/api/admin/update/apply", headers=ADMIN)).status in (404, 405)
+            for path in ("/", "/info", "/admin"):
+                resp = await client.get(f"{path}?{API}", headers=ADMIN)
+                text = await resp.text()
+                assert resp.status == 200 and "{{" not in text and "checkOrApplyUpdate" not in text, path
+    run(main())

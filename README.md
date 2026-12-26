@@ -2,10 +2,10 @@
 > **Fork personale di [realbestia1/EasyProxy](https://github.com/realbestia1/EasyProxy).**
 > Questo fork nasce dal lavoro originale esclusivamente per ottimizzazioni, miglioramenti e personalizzazioni.
 > È un progetto esclusivamente personale e a scopo didattico: non è affiliato all'autore originale, non offre istanze pubbliche né supporto.
-> Il codice originale e i relativi crediti appartengono ai rispettivi autori. Le istruzioni che seguono si riferiscono al progetto originale: l'eseguibile per Windows e lo script per Termux installano quello, non questo fork.
+> Il codice originale e i relativi crediti appartengono ai rispettivi autori. Questo fork si usa solo con Docker: per Windows, Termux e Hugging Face serve il progetto originale.
 > Le differenze di ogni versione sono in [`CHANGELOG.md`](CHANGELOG.md).
 >
-> **Di partenza sono attivi solo gli estrattori per film e serie.** Gli altri, e servizi come Tor o il tunnel Cloudflare, si accendono in Settings → Active Features. `ppv` e `ntv` non sono disponibili.
+> **Di partenza sono attivi solo gli estrattori per film e serie.** Gli altri, e servizi come Tor o il tunnel Cloudflare, si accendono in Settings → Active Features. `ppv`, `ntv`, `vidfast`, `embedst` e `timstreams` non sono disponibili.
 
 **Immagine Docker del fork** (solo `linux/amd64`): `ghcr.io/lightwalker01/easyproxy`
 
@@ -33,25 +33,13 @@ A powerful, lightweight proxy server designed to handle HLS, M3U8, and DASH (MPD
 
 - **🌐 Universal Proxy**: Seamlessly handles HLS, M3U8, MPD (DASH), and static video files.
 - **🔓 DRM Support**: ClearKey decryption via legacy mode.
-- **🔐 Specialized Extractors**: Native support for Vavoo, DaddyliveHD, Sportsonline, VixSrc, DoodStream, EmbedSports, and more.
+- **🔐 Specialized Extractors**: Native support for Vavoo, DaddyliveHD, Sportsonline, VixSrc, DoodStream, and more.
 - **📼 Integrated DVR**: Record live streams while watching or schedule background recordings.
 - **🛠️ Playlist Builder**: Web interface to combine, manage, and proxy entire M3U playlists.
-- **☁️ Cloud Ready**: Optimized for HuggingFace, Render, Koyeb, and other free-tier platforms.
 
 ---
 
 ## 🚀 Quick Start
-
-### 🪟 Windows (Standalone Executable - Recommended on Windows)
-On Windows **nothing needs to be installed** (no Python, no Docker, no external tools):
-1. Download **`EasyProxy-windows-amd64.zip`** from the [Releases](https://github.com/realbestia1/EasyProxy/releases/latest) section.
-2. Extract the ZIP into a folder of your choice.
-3. Launch **`EasyProxy.exe`**.
-4. Open the dashboard in your browser at **`http://localhost:7860`**.
-
-> All required components are preconfigured and bundled: Wireproxy (WARP/WireGuard), Tor (Snowflake) and FlareSolverr (portable Chromium with automatic Turnstile solving).
->
-> 🔄 **Built-in auto-update**: `EasyProxy.exe` updates itself with one click from the Web control panel (`/admin`) as soon as a new version is released on GitHub, or from a terminal with `EasyProxy.exe --update`.
 
 ### 🐳 Docker (Recommended)
 The Docker image includes EasyProxy plus integrated CF Turnstile Solver for maximum compatibility. 
@@ -62,45 +50,6 @@ To run the container and persist config/recordings on your host machine, mount t
 docker run -d -p 7860:7860 -v ./data:/data -e API_PASSWORD='change_me' -e ADMIN_PASSWORD='change_me' --name EasyProxy ghcr.io/lightwalker01/easyproxy:latest
 ```
 
-### 📱 Termux (Android)
-EasyProxy plus solvers is fully supported on Android via Termux + Ubuntu proot.
-
-The setup supports proot-distro 5 and earlier releases, and installs Python dependencies in an isolated virtual environment at `/root/EasyProxy/.venv`.
-
-For Termux, full functionality (Chromium, ChromeDriver, Xvfb, FlareSolverr, FFmpeg, Tor, and Node 26 runners) requires a **64-bit (`arm64` / `amd64`)** device:
-- **32-bit ARM (`armhf` / `armv7`)**: base mode only (HTTP proxy, FFmpeg, Tor, and WARP/WireGuard). Local browser solvers (Turnstile / FlareSolverr / Chromium) and Node 26 (`happy-dom`) are unavailable; you can still point `FLARESOLVERR_API_URL` in `.env` to an external FlareSolverr instance.
-- **32-bit x86 (`i386` / `i686`)**: unsupported (`proot-distro` Ubuntu has no `386` image).
-
-The setup also installs `wireproxy` (arm64/armv7) and the pinned WARP registration
-script inside the Ubuntu guest, so Cloudflare WARP and the NordVPN/custom WireGuard
-SOCKS5 tunnels work on Termux too. The first start registers WARP once and saves the
-profile in `/data/warp.conf`; `enable_warp` in the Admin Panel only controls routing.
-
-1.  **Install Termux** from [F-Droid](https://f-droid.org/en/packages/com.termux/) (do NOT use Play Store version).
-2.  **Run the One-Shot Setup**:
-    ```bash
-    curl -fsSL --retry 3 "https://raw.githubusercontent.com/realbestia1/EasyProxy/main/termux_setup.sh?$(date +%s)" | bash
-    ```
-3.  **Prevent Termux from Sleeping**:
-    - **Wake Lock**: Swipe down your notification bar and click **"Acquire wake-lock"** on the Termux notification.
-    - **Battery Optimization**: Go to your Phone Settings -> Apps -> Termux -> Battery -> Set to **"Unrestricted"**.
-4.  **Commands**:
-    - `easyproxy`: Start the full stack.
-    - `easyproxy-update`: Update code and dependencies.
-    - `easyproxy-stop`: Stop all services.
-    - `easyproxy-logs`: Follow the EasyProxy application log (`Ctrl+C` exits without stopping EasyProxy).
-    - `easyproxy-logs --termux`: Follow the Termux/screen log.
-    - `easyproxy-logs --attach`: Attach to the running screen session (`Ctrl+A`, then `D` to detach).
-    - `easyproxy-logs --help`: Show all logging options.
-
-If `easyproxy-update` reports `CANNOT LINK EXECUTABLE "curl"`, repair the
-partially upgraded Termux packages first, then retry the update:
-
-```bash
-apt update && apt full-upgrade -y
-easyproxy-update
-```
-
 *Access the dashboard at `http://localhost:7860`*
 
 ---
@@ -109,11 +58,8 @@ easyproxy-update
 
 | Method | Description |
 | :--- | :--- |
-| **Windows Standalone** | Portable, self-contained executable (`EasyProxy.exe`) with Tor, WARP and FlareSolverr bundled. No prerequisites. |
 | **Docker** | Standard `docker build .` uses the single `Dockerfile` with solvers included. |
 | **Docker Compose** | Run the complete stack (Proxy + Solvers) with `docker-compose up -d`. |
-| **HuggingFace** | Use `Dockerfile-hf` for seamless deployment on HF Spaces. |
-| **Termux** | Support for Android via Python. |
 
 ---
 
