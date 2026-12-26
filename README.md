@@ -5,7 +5,7 @@
 > Il codice originale e i relativi crediti appartengono ai rispettivi autori. Questo fork si usa solo con Docker: per Windows, Termux e Hugging Face serve il progetto originale.
 > Le differenze di ogni versione sono in [`CHANGELOG.md`](CHANGELOG.md).
 >
-> **Di partenza sono attivi solo gli estrattori per film e serie.** Gli altri, e servizi come Tor o il tunnel Cloudflare, si accendono in Settings → Active Features. `ppv`, `ntv`, `vidfast`, `embedst` e `timstreams` non sono disponibili.
+> **Di partenza sono attivi solo gli estrattori per film e serie.** Gli altri, e servizi come Tor, NordVPN, WireGuard o il browser per le verifiche Cloudflare, si accendono in Settings → Active Features. `ppv`, `ntv`, `embedst`, `timstreams` e il tunnel Cloudflare non sono disponibili; i link `vidfast` passano da `movy`.
 
 **Immagine Docker del fork** (solo `linux/amd64`): `ghcr.io/lightwalker01/easyproxy`
 

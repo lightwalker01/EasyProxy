@@ -9,10 +9,13 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 ### Novità
 - Settings → Active Features: si sceglie quali estrattori e servizi sono attivi. Ciò che è spento non si può usare e sparisce da elenchi, pagine e menu; le sue impostazioni restano salvate.
 - Di partenza sono attivi solo gli estrattori per film e serie: `ads`, `cinejoy`, `mixdrop`, `movy`, `partite`, `raiplay`, `streamhg`, `streamtape`, `uqload`, `vidxgo`, `vixsrc`. I link diretti funzionano sempre.
-- Tor e tunnel Cloudflare sono spenti, a meno che non fossero già in uso.
+- Tor, NordVPN e WireGuard sono spenti, a meno che non fossero già in uso.
+- Il browser che risolve le verifiche Cloudflare (Chromium e FlareSolverr) è spento. Se un estrattore ne ha bisogno, il log lo dice: si accende dal pannello.
 
 ### Rimosso
-- Estrattori `ppv`, `ntv`, `vidfast`, `embedst` e `timstreams`, con la libreria `happy-dom`. I film e le serie di `vidfast` sono anche in `movy`.
+- Estrattori `ppv`, `ntv`, `embedst` e `timstreams`, con la libreria `happy-dom`: chi li chiede riceve un errore chiaro. I link `vidfast` passano da `movy`, che ha lo stesso catalogo.
+- Tunnel Cloudflare. Fuori casa si usa una VPN. La cartella `/data/cloudflared`, se esiste, si può cancellare.
+- `npm` dall'immagine.
 - `easyproxy.apk` e i file per Windows, Termux e Hugging Face: questo fork si usa solo con Docker.
 - Aggiornamento automatico del programma. Resta l'avviso di nuova versione.
 
