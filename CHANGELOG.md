@@ -4,6 +4,22 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è la 
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
+## v2.15.21-h4: build stabile
+
+Nessun cambiamento nella riproduzione.
+
+### Novità
+- Librerie Python, immagini base, action e programmi scaricati hanno versioni fisse, controllate con l'impronta: l'immagine rilasciata usa le stesse librerie della beta provata.
+- Una volta al mese Dependabot propone gli aggiornamenti patch e minor in una PR. Major, `curl_cffi` e FlareSolverr si aggiornano a mano.
+- L'avviso di nuova versione guarda i rilasci di questo fork. Le pagine mostrano la versione completa, per esempio `v2.15.21-h4`.
+
+### Correzioni
+- Un errore passeggero durante i download non ferma più la build.
+
+### Note
+- Immagine: `ghcr.io/lightwalker01/easyproxy:v2.15.21-h4`, solo `linux/amd64`.
+- I pacchetti Debian (FFmpeg, Chromium, Tor) non hanno una versione fissa: si aggiornano con le immagini base.
+
 ## v2.15.21-h3: funzioni attive
 
 ### Novità

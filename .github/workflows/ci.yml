@@ -28,18 +28,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12' # come l'immagine base del Dockerfile
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26 # come il Dockerfile
 
       - name: Installazione dipendenze
-        run: pip install -r requirements.txt ruff==0.17.8 pytest==9.2.0
+        run: |
+          pip install --retries 10 --require-hashes -r requirements.txt
+          pip install --retries 10 ruff==0.17.8 pytest==9.2.0
 
       - name: Sintassi ed errori certi
         run: |
@@ -63,12 +65,12 @@ jobs:
       IMAGE: easyproxy:ci
       PORT: 7860
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build immagine
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
@@ -121,6 +123,11 @@ jobs:
             ffmpeg -version | head -1
             wireproxy --version
             command -v chromium chromedriver tor'
+          dpkg_versions=$(docker exec easyproxy dpkg-query -Wf '${Package} ${Version}\n' node-undici ffmpeg chromium tor)
+          echo "${dpkg_versions}"
+          # Le librerie nell'immagine sono quelle di requirements.txt, né più né meno recenti
+          docker exec easyproxy pip install --dry-run --no-deps --require-hashes -r /app/requirements.txt | tee pip.log
+          if grep -q 'Would install' pip.log; then echo "::error::Librerie diverse da requirements.txt"; exit 1; fi
           docker image inspect "${IMAGE}" --format 'Dimensione: {{.Size}}'
 
       - name: Riepilogo
@@ -154,7 +161,7 @@ jobs:
     env:
       IMAGE: ghcr.io/lightwalker01/easyproxy
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Versione
         id: version
@@ -164,10 +171,10 @@ jobs:
           version=$(.github/scripts/beta-version.sh config.py "${GITHUB_RUN_NUMBER}" <<< "${tags}")
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Login a GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -175,7 +182,7 @@ jobs:
 
       - name: Tag e metadati
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
           flavor: latest=false
@@ -191,13 +198,15 @@ jobs:
       # Riusa gli strati appena costruiti e provati dal job "docker"
       - name: Build e push
         id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            FORK_VERSION=${{ steps.version.outputs.version }}
           provenance: false
           sbom: false
           cache-from: type=gha,scope=ci

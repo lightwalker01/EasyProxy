@@ -1,0 +1,13 @@
+# Copia di requirements.txt di FlareSolverr v3.5.2, senza la voce per Windows. Da rifare quando
+# cambia FLARESOLVERR_COMMIT nel Dockerfile:
+#   pip-compile --generate-hashes --strip-extras docker/flaresolverr/requirements.in   (Python 3.12)
+bottle==0.13.4
+waitress==3.0.2
+selenium==4.47.0
+func-timeout==4.3.5
+prometheus-client==0.26.0
+requests==2.34.2
+certifi==2026.7.22
+websockets==17.0.1
+packaging==26.3
+xvfbwrapper==0.2.29

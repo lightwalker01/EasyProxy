@@ -1,0 +1,18 @@
+# Librerie usate da EasyProxy. Le versioni installate, con le impronte, sono in requirements.txt:
+#   pip-compile --generate-hashes --strip-extras requirements.in   (Python 3.12)
+# curl_cffi resta fisso: utils/curl_guard.py usa sue parti interne.
+aiohttp
+aiohttp-socks
+brotli
+python-dotenv
+beautifulsoup4
+lxml
+python-socks
+pycryptodome
+cryptography
+PyNaCl
+Pillow
+curl_cffi==0.17.1
+psutil
+pywidevine
+dnspython
