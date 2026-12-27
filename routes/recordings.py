@@ -5,7 +5,7 @@ from aiohttp import web
 import functools
 
 import config
-from config import check_password, APP_VERSION
+from config import check_password
 from services.updater import is_newer_version
 import config_store
 from services.proxy_shared import api_guard
@@ -44,7 +44,7 @@ def setup_recording_routes(app, recording_manager):
             proxy = app.get('proxy')
             latest_version = getattr(proxy, 'latest_version', 'Unknown') if proxy else 'Unknown'
             warp_status = getattr(proxy, 'warp_status', 'Unknown') if proxy else 'Unknown'
-            is_outdated = is_newer_version(latest_version, APP_VERSION)
+            is_outdated = is_newer_version(latest_version)
             version_status_class = "outdated" if is_outdated else ""
             html_content = html_content.replace("{{LATEST_VERSION}}", latest_version)
             html_content = html_content.replace("{{VERSION_STATUS_CLASS}}", version_status_class)

@@ -12,7 +12,7 @@ from services import tor_proxy
 from services import ram
 from services.updater import check_update_info, is_newer_version
 from services.proxy_shared import (
-    logger, web, APP_VERSION, admin_guard, api_guard,
+    logger, web, APP_VERSION, FORK_VERSION, admin_guard, api_guard,
     check_password, check_admin_password, get_client_ip, PlaylistBuilder, ClientSession, ClientTimeout,
     TCPConnector, API_PASSWORD,
     get_public_base_url,
@@ -153,7 +153,7 @@ class HLSProxyPagesMixin:
         template_path = os.path.join(self._template_cache_dir, filename)
         with open(template_path, "r", encoding="utf-8") as f:
             content = f.read()
-        content = content.replace("{{APP_VERSION}}", APP_VERSION)
+        content = content.replace("{{APP_VERSION}}", APP_VERSION).replace("{{FORK_VERSION}}", FORK_VERSION)
         self._template_cache[filename] = content
         return features.filter_page(content)
 
@@ -168,7 +168,7 @@ class HLSProxyPagesMixin:
             html_content = self._read_template("index.html")
 
             # Determine version status class
-            is_outdated = is_newer_version(self.latest_version, APP_VERSION)
+            is_outdated = is_newer_version(self.latest_version)
             version_status_class = "outdated" if is_outdated else ""
 
             html_content = html_content.replace("{{APP_VERSION}}", APP_VERSION)
@@ -281,7 +281,7 @@ class HLSProxyPagesMixin:
             raise web.HTTPFound('/admin/login?next=' + urllib.parse.quote(request.path))
         try:
             html_content = self._read_template("url_generator.html")
-            is_outdated = is_newer_version(self.latest_version, APP_VERSION)
+            is_outdated = is_newer_version(self.latest_version)
             version_status_class = "outdated" if is_outdated else ""
             html_content = html_content.replace("{{APP_VERSION}}", APP_VERSION)
             html_content = html_content.replace("{{LATEST_VERSION}}", self.latest_version)
@@ -304,7 +304,7 @@ class HLSProxyPagesMixin:
             raise web.HTTPFound('/admin/login?next=' + urllib.parse.quote(request.path))
         try:
             html_content = self._read_template("builder.html")
-            is_outdated = is_newer_version(self.latest_version, APP_VERSION)
+            is_outdated = is_newer_version(self.latest_version)
             version_status_class = "outdated" if is_outdated else ""
             html_content = html_content.replace("{{APP_VERSION}}", APP_VERSION)
             html_content = html_content.replace("{{LATEST_VERSION}}", self.latest_version)
@@ -330,7 +330,7 @@ class HLSProxyPagesMixin:
             html_content = self._read_template("info.html")
 
             # Determine version status class
-            is_outdated = is_newer_version(self.latest_version, APP_VERSION)
+            is_outdated = is_newer_version(self.latest_version)
             version_status_class = "outdated" if is_outdated else ""
 
             html_content = html_content.replace("{{APP_VERSION}}", APP_VERSION)

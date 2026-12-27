@@ -53,6 +53,7 @@ from config import (
     check_admin_password,
     get_client_ip,
     APP_VERSION,
+    FORK_VERSION,
     BYPASS_WARP_CONTEXT,
     BYPASS_PROXIES_CONTEXT,
     SELECTED_PROXY_CONTEXT,
@@ -75,7 +76,7 @@ _TEMPLATES_DIR = os.path.join(_RESOURCE_DIR, "templates")
 def read_template(name: str) -> str:
     """Read a template file with the shared {{APP_VERSION}} substitution."""
     with open(os.path.join(_TEMPLATES_DIR, name), "r", encoding="utf-8") as handle:
-        html = handle.read().replace("{{APP_VERSION}}", APP_VERSION)
+        html = handle.read().replace("{{APP_VERSION}}", APP_VERSION).replace("{{FORK_VERSION}}", FORK_VERSION)
     from services.features import filter_page
     return filter_page(html)
 

@@ -47,6 +47,8 @@ _SOCKET_CHECK_EXECUTOR = ThreadPoolExecutor(
 
 
 APP_VERSION = "2.15.21"
+# Versione del fork (vX.Y.Z-hN), scritta nell'immagine quando si pubblica un rilascio o una beta.
+FORK_VERSION = os.environ.get("EASYPROXY_FORK_VERSION", "").strip() or f"v{APP_VERSION}"
 
 
 def get_extractor_proxies(extractor_name: str) -> list:

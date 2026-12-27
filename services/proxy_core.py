@@ -20,10 +20,12 @@ import subprocess
 import psutil
 import config_store
 import config as _config
+from config import FORK_VERSION
 import services.wg_tunnels as wg_tunnels
 from services import ram
 from services.session_lifetime import retire_session
 from services.socks_bridge import close_socks_bridges
+from services.updater import latest_release
 from utils.net_guard import PublicTCPConnector
 
 import services.proxy_shared as _shared
@@ -36,7 +38,6 @@ from services.proxy_shared import (
     BYPASSED_WARP_DOMAINS,
     ClientSession,
     ClientTimeout,
-    TCPConnector,
     is_dynamic_warp_bypass_candidate,
     prefer_default_family_for_url,
     resolve_extractor,
@@ -871,31 +872,11 @@ class HLSProxyCoreMixin:
                     self.latest_version = "Unknown"
                 return
 
-            try:
-                cache_buster = int(time.time())
-                url = f"https://raw.githubusercontent.com/realbestia1/EasyProxy/main/config.py?t={cache_buster}"
-
-                connector = TCPConnector(limit=1, limit_per_host=1, keepalive_timeout=5)
-                timeout = ClientTimeout(total=5)
-                async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
-                    async with session.get(url, timeout=2) as resp:
-                        if resp.status == 200:
-                            text = await resp.text()
-                            match = re.search(r'APP_VERSION\s*=\s*["\']([^"\']+)["\']', text)
-                            if match:
-                                new_version = match.group(1)
-                                if self.latest_version != new_version:
-                                    self.latest_version = new_version
-                                    logger.info(f"🆕 Latest version updated: {self.latest_version}")
-                            else:
-                                self.latest_version = "Unknown"
-                        else:
-                            self.latest_version = "Error"
-            except Exception as e:
-                self.latest_version = "Unknown"
-                logger.debug(f"Version check skipped or failed: {e}")
-            finally:
-                self._latest_version_checked_at = time.monotonic()
+            latest, _ = await latest_release()
+            if latest != self.latest_version:
+                self.latest_version = latest
+                logger.info("🆕 Latest version: %s (running %s)", latest, FORK_VERSION)
+            self._latest_version_checked_at = time.monotonic()
 
     @staticmethod
     def _png_trailing_ts(content: bytes) -> bytes | None:
