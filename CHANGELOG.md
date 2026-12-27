@@ -24,6 +24,7 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 
 ### Note
 - Immagine: `ghcr.io/lightwalker01/easyproxy:v2.15.21-h3`, solo `linux/amd64`.
+- Provato su CasaOS: Active Features, Health Check con e senza WARP, StreamViX (StreamingCommunity, VidXgo, MixDrop), DUAL. Non provato `uqload`.
 
 ## v2.15.21-h2: rete, accessi e log
 
