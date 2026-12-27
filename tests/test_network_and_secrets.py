@@ -230,10 +230,8 @@ def test_no_unchecked_connections():
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if raw_curl.search(line) or raw_connector.search(line):
                     problems.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
-    # Indirizzi fissi nel codice, non scelti da chi chiama.
-    allowed = ("services/proxy_core.py", "services/proxy_pages.py")
-    assert [item for item in problems if not item.startswith(allowed)] == []
-    assert len(problems) == 2, problems
+    # Un solo indirizzo fisso nel codice, non scelto da chi chiama.
+    assert len(problems) == 1 and problems[0].startswith("services/proxy_pages.py"), problems
 
 
 # --- IP del client
