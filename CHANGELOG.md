@@ -4,9 +4,7 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è la 
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
-## v2.15.21-h4: build stabile
-
-Nessun cambiamento nella riproduzione.
+## v2.15.21-h4: build stabile e correzioni
 
 ### Novità
 - Librerie Python, immagini base, action e programmi scaricati hanno versioni fisse, controllate con l'impronta: l'immagine rilasciata usa le stesse librerie della beta provata.
@@ -14,6 +12,9 @@ Nessun cambiamento nella riproduzione.
 - L'avviso di nuova versione guarda i rilasci di questo fork. Le pagine mostrano la versione completa, per esempio `v2.15.21-h4`.
 
 ### Correzioni
+- VixSrc funziona di nuovo: ora rifiuta le richieste fatte con `curl_cffi`, quindi si usa prima `aiohttp`. Di norma il browser non serve. Se l'IP è bloccato, l'errore lo dice (dall'originale, 2.16.2).
+- Cinejoy: i dati oltre 64 KB non vengono più troncati (dall'originale, 2.15.23).
+- Memoria: i flussi audio senza fine non si accumulano più, i download si fermano quando il player si scollega e le connessioni SOCKS, WARP compreso, non restano bloccate in chiusura (dall'originale).
 - Un errore passeggero durante i download non ferma più la build.
 
 ### Note
