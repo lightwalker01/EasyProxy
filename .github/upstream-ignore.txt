@@ -5,3 +5,22 @@
 # 1a2b3c4 banner donazioni, non pertinente al fork
 05606e6 aggiornamento di easyproxy.apk, non usato dal server
 845b7c8 aggiornamento di easyproxy.apk, non usato dal server
+# Dalla 2.15.22 alla 2.18.4, valutati il 28 e il 30/12/2026
+f9cd3f7 voe, timstreams, htsport, tvizle: spenti o tolti
+ed0c489 presa solo la parte di cinejoy
+33f893a htsport e voe: spenti
+6cd3ebd passaggio a Trawl
+e4c3c9c Tor e NordVPN in DUAL: non usati
+173333d Trawl su Windows e Termux
+5457743 preso, adattato a FlareSolverr
+b8c53f5 preso, adattato a FlareSolverr
+6349d8a preso, senza il cambio di versione
+83c335e prova dei singoli estrattori e grafica del pannello
+6f795d3 presa solo la correzione dei reindirizzamenti
+33b8d25 suggerimenti nel pannello
+47de4ec indirizzi di prova di estrattori spenti
+30b7a35 dlstreams: spento
+d624847 ntv e streamcorner: tolti o spenti
+533989d estrattori di sport e TV in diretta
+4874268 indirizzi di prova di quegli estrattori
+1cd71b3 NTV tramite dlstreams: spento

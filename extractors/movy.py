@@ -359,7 +359,8 @@ async def _find_server(extractor, key: tuple, query: dict, hints: dict, seed: st
     if other:
         _remember(key, other[0])
         return other
-    if re.search(r"\b[45]\d\d, message|no playable", str(failure)):
+    # The site answers 500 for a title it does not have. A refusal or an overload may pass: not remembered.
+    if re.search(r"\b(?:404|500), message|no playable", str(failure)):
         _remember(key, "")
         raise ExtractorError(_MISSING) from failure
     raise failure
