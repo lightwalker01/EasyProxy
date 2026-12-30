@@ -7,7 +7,7 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 ## v2.15.21-h5: Movy su più server
 
 ### Novità
-- Movy: se il server principale non ha un titolo, si cercano gli altri 15 del sito. `?server=nome` nel link della pagina ne fissa uno.
+- Movy: se il server principale non ha un titolo in almeno 1080p, si interrogano insieme gli altri 15 del sito e si usa la qualità migliore, da 720p in su. La scelta si ricorda per 6 ore. `?server=nome` nel link della pagina ne fissa uno.
 - `/extractor` riporta per Movy la pagina con il server che ha risposto (`source_page`): file di server diversi possono avere tempi diversi, e in DUAL serve sempre lo stesso.
 
 ## v2.15.21-h4: build stabile e correzioni
