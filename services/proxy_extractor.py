@@ -677,6 +677,12 @@ class HLSProxyExtractorHandlerMixin:
                 "mediaflow_proxy_url": f"{proxy_base}{endpoint}",
                 "query_params": q_params,
             }
+            # Page pinned to the file that answered, and master playlist built by the
+            # extractor: who measures or joins the stream needs exactly that file.
+            if result.get("source_page"):
+                response_data["source_page"] = result["source_page"]
+                if result.get("captured_manifest"):
+                    response_data["manifest"] = result["captured_manifest"]
 
             logger.info(
                 "✅ Extractor OK: %s [%s]",
