@@ -2627,8 +2627,9 @@ class HLSProxyStreamingMixin:
         if not orig_url:
             return None
 
-        # Prevent recursive re-extraction loop
-        if getattr(request, "_manifest_reextracted", False):
+        # Prevent recursive re-extraction loop. The marker survives the
+        # redirect as a query param because each redirect is a new request.
+        if request.query.get("manifest_refresh") == "1" or getattr(request, "_manifest_reextracted", False):
             return None
         request._manifest_reextracted = True
 
@@ -2682,6 +2683,7 @@ class HLSProxyStreamingMixin:
                 if stream_key:
                     query["stream_key"] = stream_key
                 query["orig_url"] = orig_url
+                query["manifest_refresh"] = "1"
                 logger.info("↪️ [Manifest Refresh] Redirecting to fresh stable URL")
                 return web.HTTPFound(
                     f"{get_public_base_url(request)}/proxy/hls/manifest.m3u8?"
