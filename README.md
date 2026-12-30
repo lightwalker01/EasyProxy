@@ -12,7 +12,7 @@
 | Tag | Contenuto |
 | :--- | :--- |
 | `latest` | Ramo `hardened`, stabile |
-| `vX.Y.Z-hN` | Versione rilasciata: `X.Y.Z` è quella di EasyProxy, `N` il progressivo del fork |
+| `vX.Y.Z-hN` | Versione rilasciata: `X.Y.Z` è l'ultima di EasyProxy esaminata, `N` il progressivo del fork |
 | `vX.Y.Z-hN-beta.B` | Anteprima della versione `vX.Y.Z-hN`, da un ramo di lavoro. Le più vecchie vengono rimosse |
 | `beta` | L'ultima anteprima pubblicata |
 

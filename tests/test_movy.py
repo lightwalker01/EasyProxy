@@ -32,6 +32,8 @@ def extract(monkeypatch, servers, url=PAGE):
             data = servers.get(request.match_info["server"])
             if data == "slow":
                 await asyncio.sleep(30)
+            if isinstance(data, int):
+                return web.Response(status=data)
             return web.Response(status=500) if data is None else web.Response(text=json.dumps(data))
 
         async def playlist(request):
@@ -167,3 +169,11 @@ def test_missing_title(monkeypatch, servers):
     assert {name for name, _ in asked} == set(movy._SERVERS)
     message, asked = extract(monkeypatch, servers)
     assert message == "Movy: title not available on any server" and not asked
+
+
+@pytest.mark.parametrize("status", [403, 429, 503])
+def test_passing_errors_are_not_remembered(monkeypatch, status):
+    message, _ = extract(monkeypatch, {"miami": status})
+    assert str(status) in message
+    result, _ = extract(monkeypatch, {"miami": offer("fhd")})
+    assert server_of(result) == "miami"

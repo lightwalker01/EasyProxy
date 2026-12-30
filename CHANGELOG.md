@@ -1,30 +1,37 @@
 # Changelog
 
-Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è la versione di EasyProxy su cui si basa, `N` il numero progressivo del fork.
+Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è l'ultima versione di EasyProxy esaminata, `N` il numero progressivo del fork.
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
-## v2.15.21-h5: Movy su più server
+## v2.18.4-h1: build stabile, Movy su più server, WARP
+
+Da qui il numero di base è l'ultima versione dell'originale esaminata, anche quando se ne prende solo una parte. Cosa è rimasto fuori è scritto sotto.
 
 ### Novità
 - Movy: se il server principale non ha un titolo in almeno 1080p, si interrogano insieme gli altri 15 del sito e si usa la qualità migliore, da 720p in su. La scelta si ricorda per 6 ore. `?server=nome` nel link della pagina ne fissa uno.
 - `/extractor` riporta per Movy la pagina con il server che ha risposto (`source_page`): file di server diversi possono avere tempi diversi, e in DUAL serve sempre lo stesso.
-
-## v2.15.21-h4: build stabile e correzioni
-
-### Novità
 - Librerie Python, immagini base, action e programmi scaricati hanno versioni fisse, controllate con l'impronta: l'immagine rilasciata usa le stesse librerie della beta provata.
-- Una volta al mese Dependabot propone gli aggiornamenti patch e minor in una PR. Major, `curl_cffi` e FlareSolverr si aggiornano a mano.
-- L'avviso di nuova versione guarda i rilasci di questo fork. Le pagine mostrano la versione completa, per esempio `v2.15.21-h4`.
+- Una volta al mese Dependabot propone gli aggiornamenti patch e minor. Major, `curl_cffi` e FlareSolverr si aggiornano a mano.
+- L'avviso di nuova versione guarda i rilasci di questo fork. Le pagine mostrano la versione completa, per esempio `v2.18.4-h1`.
 
 ### Correzioni
-- VixSrc funziona di nuovo: ora rifiuta le richieste fatte con `curl_cffi`, quindi si usa prima `aiohttp`. Di norma il browser non serve. Se l'IP è bloccato, l'errore lo dice (dall'originale, 2.16.2).
-- Cinejoy: i dati oltre 64 KB non vengono più troncati (dall'originale, 2.15.23).
-- Memoria: i flussi audio senza fine non si accumulano più, i download si fermano quando il player si scollega e le connessioni SOCKS, WARP compreso, non restano bloccate in chiusura (dall'originale).
+- VixSrc funziona di nuovo: ora rifiuta le richieste fatte con `curl_cffi`, quindi si usa prima `aiohttp`. Di norma il browser non serve. Se l'IP è bloccato, l'errore lo dice.
+- Cinejoy: i dati oltre 64 KB non vengono più troncati.
+- WARP: se una porta non risponde si passa subito alla successiva; il tunnel si riavvia solo se non si raggiungono due siti diversi.
+- Playlist scadute: il rinnovo non entra più in un ciclo di reindirizzamenti.
+- Health Check: rispetta le esclusioni WARP e i proxy scelti per ogni estrattore.
+- Memoria: i flussi audio senza fine non si accumulano più, i download si fermano quando il player si scollega e le connessioni SOCKS, WARP compreso, non restano bloccate in chiusura.
 - Un errore passeggero durante i download non ferma più la build.
 
+### Non incluso, dalla 2.15.22 alla 2.18.4 dell'originale
+- Trawl al posto di FlareSolverr.
+- Estrattori nuovi o modificati per sport e TV in diretta; correzioni di `voe`, `htsport`, `tvizle` e `dlstreams`.
+- Prova dei singoli estrattori fino al primo segmento e nuova grafica del pannello.
+- Percorso Tor e NordVPN in DUAL con WARP spento.
+
 ### Note
-- Immagine: `ghcr.io/lightwalker01/easyproxy:v2.15.21-h4`, solo `linux/amd64`.
+- Immagine: `ghcr.io/lightwalker01/easyproxy:v2.18.4-h1`, solo `linux/amd64`.
 - I pacchetti Debian (FFmpeg, Chromium, Tor) non hanno una versione fissa: si aggiornano con le immagini base.
 
 ## v2.15.21-h3: funzioni attive
