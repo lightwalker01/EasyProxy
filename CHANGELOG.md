@@ -4,6 +4,12 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è la 
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
+## v2.15.21-h5: Movy su più server
+
+### Novità
+- Movy: se il server principale non ha un titolo, si cercano gli altri 15 del sito. `?server=nome` nel link della pagina ne fissa uno.
+- `/extractor` riporta per Movy la pagina con il server che ha risposto (`source_page`): file di server diversi possono avere tempi diversi, e in DUAL serve sempre lo stesso.
+
 ## v2.15.21-h4: build stabile e correzioni
 
 ### Novità

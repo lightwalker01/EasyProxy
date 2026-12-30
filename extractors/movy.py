@@ -5,16 +5,24 @@ issued per TMDB id, then the sources payload comes back encrypted (base64url,
 custom PRNG stream cipher bound to seed + media id). The decrypted payload
 carries a ready master playlist, so no Node runner is needed.
 
+``miami`` has most titles and is asked first. The other servers of the site are
+tried only when it fails; their files can have a different timing, so the
+result names the page with the server that answered (``source_page``).
+
 ``vidfast.vc`` serves the same catalog, so ``vidfast.py`` reuses
 :func:`resolve_movy_stream` and keeps its runner as fallback.
 """
 
+import asyncio
 import base64
 import json
 import logging
 import re
+import time
 from typing import Any
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
+
+from aiohttp import ClientTimeout
 
 from extractors.base import BaseExtractor, ExtractorError
 
@@ -43,6 +51,15 @@ _STREAM_HEADERS = {
 _HOSTS = {"movy.sx", "www.movy.sx", "vidfast.vc", "www.vidfast.vc"}
 _PATH_RE = re.compile(r"/(?:watch/)?(movie|tv)/(\d+)(?:/(\d+)/(\d+))?", re.IGNORECASE)
 _MAX_SUBTITLES = 80
+# Most useful first: only the first two have 4K, munich is often down.
+_SERVERS = (
+    "miami", "boise", "atlanta", "orlando", "phoenix", "seattle", "denver", "portland",
+    "dallas", "tampa", "paris", "cancun", "berlin", "austin", "delhi", "munich",
+)
+_BATCH = 4
+_SERVER_TIMEOUT = ClientTimeout(total=6)
+_SEARCH_SECONDS = 10  # no further servers after this
+_WIDTHS = {2160: 3840, 1440: 2560, 1080: 1920, 720: 1280, 480: 854, 360: 640}
 
 # --- stream cipher -----------------------------------------------------------
 _T = (0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1,
@@ -130,7 +147,7 @@ def _prng(st: dict, a: int) -> int:
 
 
 def decrypt_movy(body: str, seed: str, media_id: str) -> str:
-    """Decrypt a ``/miami/sources`` body into its JSON plaintext."""
+    """Decrypt a ``/<server>/sources`` body into its JSON plaintext."""
     raw = body.strip()
     b64 = raw.replace("-", "+").replace("_", "/")
     b64 += "=" * ((4 - len(b64) % 4) % 4)
@@ -207,11 +224,93 @@ def _validate_and_normalize(url: str, **kwargs) -> str:
     return f"{parsed.scheme or 'https'}://{host}{path}"
 
 
+def _page_options(url: str) -> dict[str, str]:
+    """Optional hints in the page query: ``server`` pins one, the others help the search."""
+    query = parse_qs(urlparse(url or "").query)
+    options = {name: query[name][0].strip() for name in ("server", "title", "year", "imdb") if query.get(name)}
+    if options.get("server", _SERVERS[0]) not in _SERVERS:
+        raise ExtractorError("Movy: unknown server")
+    return options
+
+
+def _quality(value: Any) -> int:
+    text = str(value or "").lower()
+    found = re.search(r"(\d{3,4})p", text)
+    height = 2160 if "4k" in text else int(found.group(1)) if found else 0
+    return height if height in _WIDTHS else 0
+
+
+def _build_master(sources: list[dict]) -> str:
+    """Master playlist for a server that only lists one playlist per quality."""
+    lines = ["#EXTM3U"]
+    for height, url in sorted(((_quality(item.get("quality")), item["url"]) for item in sources), reverse=True):
+        if height:
+            bandwidth = height * height * 3
+            lines += [f"#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={_WIDTHS[height]}x{height}", url]
+    return "\n".join(lines) + "\n" if len(lines) > 1 else ""
+
+
+async def _ask_server(extractor, server: str, query: dict, seed: str, tmdb: str, *, retries: int = 1) -> dict:
+    """Decrypted payload of one server. Raises when it does not have the title."""
+    url = f"{_API}/{server}/sources?{urlencode({**query, 'enc': '2', 'seed': seed})}"
+    limits = {} if retries > 1 else {"timeout": _SERVER_TIMEOUT}
+    response = await extractor._make_request(url, headers=dict(_API_HEADERS), retries=retries, **limits)
+    payload = json.loads(decrypt_movy(response.text, seed, tmdb))
+    if not isinstance(payload, dict):
+        raise ExtractorError("Movy: unexpected payload")
+    return payload
+
+
+async def _ask_other_server(extractor, server: str, query: dict, seed: str, tmdb: str) -> dict:
+    """Like ``_ask_server``, and checks that the playlist really opens."""
+    payload = await _ask_server(extractor, server, query, seed, tmdb)
+    sources = [
+        item for item in payload.get("sources") or []
+        if isinstance(item, dict) and re.match(r"https://[^?#]+\.m3u8(?:$|[?#])", str(item.get("url") or ""))
+    ]
+    sources.sort(key=lambda item: _quality(item.get("quality")), reverse=True)
+    playlist = str(payload.get("playlist") or "").strip()
+    if not playlist.startswith("https://"):
+        if not sources:
+            raise ExtractorError("Movy: no playable playlist")
+        playlist = sources[0]["url"]
+    response = await extractor._make_request(
+        playlist, headers=dict(_STREAM_HEADERS), retries=1, timeout=_SERVER_TIMEOUT)
+    if not response.text.lstrip().startswith("#EXTM3U"):
+        raise ExtractorError("Movy: playlist not reachable")
+    payload["playlist"] = playlist
+    if "#EXT-X-STREAM-INF" not in response.text:
+        payload["master"] = _build_master(sources)
+    return payload
+
+
+async def _search_other_servers(extractor, query: dict, seed: str, tmdb: str) -> tuple[str, dict] | None:
+    """First working server after the main one: the 4K one alone, then small groups in order."""
+    others = _SERVERS[1:]
+    groups = [others[:1], *(others[i:i + _BATCH] for i in range(1, len(others), _BATCH))]
+    started = time.monotonic()
+    for group in groups:
+        if time.monotonic() - started > _SEARCH_SECONDS:
+            break
+        answers = await asyncio.gather(
+            *(_ask_other_server(extractor, server, query, seed, tmdb) for server in group),
+            return_exceptions=True,
+        )
+        for server, answer in zip(group, answers):
+            if isinstance(answer, dict):
+                return server, answer
+            if not isinstance(answer, Exception):
+                raise answer
+            logger.debug("Movy: %s: %s", server, answer)
+    return None
+
+
 async def resolve_movy_stream(extractor, url: str, **kwargs) -> dict[str, Any]:
     """Resolve a movy.sx / vidfast.vc page through the movy API."""
     extractor._apply_routing_kwargs(url, kwargs)
-    match = _PATH_RE.search(urlparse(_validate_and_normalize(url, **kwargs)).path)
-    kind, tmdb, season, episode = match.groups()
+    options = _page_options(url)
+    page = _validate_and_normalize(url, **kwargs)
+    kind, tmdb, season, episode = _PATH_RE.search(urlparse(page).path).groups()
     kind = kind.lower()
 
     seed_resp = await extractor._make_request(
@@ -219,20 +318,38 @@ async def resolve_movy_stream(extractor, url: str, **kwargs) -> dict[str, Any]:
     )
     seed = str(json.loads(seed_resp.text)["seed"])
 
-    api_url = f"{_API}/miami/sources?mediaType={kind}&tmdbId={tmdb}"
+    query = {"mediaType": kind, "tmdbId": tmdb}
     if kind == "tv":
-        api_url += f"&seasonId={int(season)}&episodeId={int(episode)}"
-    api_url += f"&enc=2&seed={quote(seed, safe='')}"
-    sources_resp = await extractor._make_request(api_url, headers=dict(_API_HEADERS))
-    payload = json.loads(decrypt_movy(sources_resp.text, seed, tmdb))
+        query |= {"seasonId": str(int(season)), "episodeId": str(int(episode))}
+    # The site encodes the title twice.
+    hints = {"title": quote(options.get("title", ""), safe=""), "year": options.get("year", ""), "imdbId": options.get("imdb", "")}
+    full_query = {**query, **{name: value for name, value in hints.items() if value}}
 
-    playlist = str(payload.get("playlist") or "").strip()
-    if not playlist.startswith("https://"):
-        raise ExtractorError("Movy: no playable playlist")
+    server = options.get("server") or _SERVERS[0]
+    try:
+        if server == _SERVERS[0]:
+            payload = await _ask_server(extractor, server, query, seed, tmdb, retries=2)
+            if not str(payload.get("playlist") or "").strip().startswith("https://"):
+                raise ExtractorError("Movy: no playable playlist")
+        else:
+            payload = await _ask_other_server(extractor, server, full_query, seed, tmdb)
+    except (ExtractorError, ValueError) as exc:  # ValueError: unreadable payload
+        if options.get("server"):
+            raise
+        found = await _search_other_servers(extractor, full_query, seed, tmdb)
+        if found is None:
+            if re.search(r"\b[45]\d\d, message|no playable", str(exc)):
+                raise ExtractorError("Movy: title not available on any server") from exc
+            raise
+        server, payload = found
 
-    logger.info("Movy: extracted %s", playlist[:100])
+    playlist = str(payload["playlist"]).strip()
+    logger.info("Movy: extracted %s from %s", playlist[:100], server)
     result = extractor._result(playlist, dict(_STREAM_HEADERS))
     result["subtitles"] = _sanitize_subtitles(payload.get("subtitles"))
+    result["source_page"] = f"{page}?server={server}"
+    if payload.get("master"):
+        result["captured_manifest"] = payload["master"]
     return result
 
 
