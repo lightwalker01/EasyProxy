@@ -12,7 +12,6 @@ from services.proxy_shared import (
     request_log_context,
     safe_log_route,
 )
-import config_store
 import asyncio
 import base64
 import itertools
@@ -377,22 +376,13 @@ class HLSProxyExtractorHandlerMixin:
                 # Check if this extractor should bypass WARP or proxies based on admin config
                 extractor_key = self._extractor_key_for_instance(extractor)
                 if extractor_key:
-                    base_key = extractor_key.replace("_direct", "").replace("_noproxy", "")
-
-                    # Check WARP-off extractor policy.
-                    warp_off_list = config_store.get("warp_off_extractors", [])
-                    if base_key in warp_off_list:
+                    admin_warp_off, admin_proxy_off = get_extractor_routing_overrides(extractor_key)
+                    if admin_warp_off:
                         bypass_warp = True
                         BYPASS_WARP_CONTEXT.set(True)
-                        logger.debug(f"WARP off for extractor: {base_key}")
-
-                    # Check proxy off
-                    proxy_off_list = config_store.get("proxy_off_extractors", [])
-                    if base_key in proxy_off_list:
+                    if admin_proxy_off:
                         BYPASS_PROXIES_CONTEXT.set(True)
-                        logger.debug(f"Proxy off for extractor: {base_key}")
-
-                    if base_key in warp_off_list or base_key in proxy_off_list:
+                    if admin_warp_off or admin_proxy_off:
                         self._retire_extractors([extractor])
                         extractor = await self.get_extractor(
                             url, dict(request.headers), host=host_param, bypass_warp=bypass_warp
