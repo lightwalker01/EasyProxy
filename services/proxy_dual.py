@@ -65,6 +65,12 @@ _DUAL_SYNC_TIMEOUT_SECONDS = 120
 # Cloudflare's 524 fires after ~100 s without an origin response; start
 # streaming the master with margin instead of waiting for the whole build.
 DUAL_STREAM_AFTER_SECONDS = 45.0
+# Answers that a crowded source gives for a moment: worth another try.
+_BUSY_STATUSES = {429, 503}
+_BUSY_DELAYS = (0.5, 1.5)
+# Every audio-source subtitle costs one or two requests to that source.
+_SUBTITLE_LANGUAGES = ("ita", "eng")
+_SUBTITLE_REQUESTS = 2
 _DUAL_HEARTBEAT = b"# EasyProxy DUAL sync in progress\n"
 
 
@@ -158,7 +164,7 @@ def _master_entries(text: str, base_url: str) -> tuple[list[dict], list[dict]]:
     return variants, audios
 
 
-def _subtitle_entries(text: str, base_url: str, limit: int = 12) -> list[dict]:
+def _subtitle_entries(text: str, base_url: str, limit: int = 80) -> list[dict]:
     """Collect #EXT-X-MEDIA TYPE=SUBTITLES renditions from a master playlist."""
     entries: list[dict] = []
     for entry in master_entries(text.splitlines(), base_url):
@@ -176,6 +182,26 @@ def _subtitle_entries(text: str, base_url: str, limit: int = 12) -> list[dict]:
             "forced": entry.attributes.get("FORCED", "NO").strip().upper() == "YES",
         })
     return entries
+
+
+def _pick_subtitles(
+    entries: list[dict], audio_lang: str, *, others: bool, limit: int = 12
+) -> list[dict]:
+    """Useful languages first; `others` keeps the rest too, as when none is useful."""
+    wanted = list(dict.fromkeys((*_SUBTITLE_LANGUAGES, audio_lang)))
+
+    def rank(entry: dict) -> int:
+        code = re.split(r"[-_]", str(entry.get("language") or "").strip().lower())[0]
+        words = re.findall(r"[^\W\d_]+", str(entry.get("name") or "").lower())
+        for position, language in enumerate(wanted):
+            aliases = _LANGUAGE_ALIASES.get(language, {language})
+            if code in aliases or (words and words[0] in aliases):
+                return position
+        return len(wanted)
+
+    ranked = sorted(entries, key=rank)
+    useful = [entry for entry in ranked if rank(entry) < len(wanted)]
+    return (ranked if others or not useful else useful)[:limit]
 
 
 def _language_match(item: dict, wanted: str) -> bool:
@@ -413,19 +439,22 @@ class HLSProxyDualMixin:
                 forced_proxy=source.get("forced_proxy"),
                 session_key=source.get("stream_key"),
             )
-            async with session.get(
-                url,
-                headers=source.get("headers") or {},
-                allow_redirects=True,
-                timeout=ClientTimeout(total=45, connect=15, sock_connect=15, sock_read=45),
-            ) as response:
-                if response.status >= 400:
-                    logger.warning("[DUAL] source fetch failed: %s -> HTTP %s", url, response.status)
-                    raise DualLinksError(502, f"source returned HTTP {response.status}")
-                final_url = str(response.url)
-                if binary:
-                    return await response.read(), final_url
-                return await response.text(), final_url
+            for delay in (*_BUSY_DELAYS, None):
+                async with session.get(
+                    url,
+                    headers=source.get("headers") or {},
+                    allow_redirects=True,
+                    timeout=ClientTimeout(total=45, connect=15, sock_connect=15, sock_read=45),
+                ) as response:
+                    if response.status < 400:
+                        final_url = str(response.url)
+                        if binary:
+                            return await response.read(), final_url
+                        return await response.text(), final_url
+                    if delay is None or response.status not in _BUSY_STATUSES:
+                        logger.warning("[DUAL] source fetch failed: %s -> HTTP %s", url, response.status)
+                        raise DualLinksError(502, f"source returned HTTP {response.status}")
+                await asyncio.sleep(delay)
         except DualLinksError:
             raise
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
@@ -1136,15 +1165,17 @@ class HLSProxyDualMixin:
         # Video-source subtitles stay on the original video timeline, so the
         # plain proxy is enough. Audio-source subtitles follow the shifted
         # audio and are registered below.
-        video_subtitle_entries = _subtitle_entries(video_text, video_base)
+        video_subtitle_entries = _pick_subtitles(
+            _subtitle_entries(video_text, video_base), audio_lang, others=True
+        )
         video_subtitle_urls = {entry["url"] for entry in video_subtitle_entries}
         video_external_entries = self._external_subtitle_entries(
             video, video_subtitle_entries
         )
-        audio_subtitle_entries = [
+        audio_subtitle_entries = _pick_subtitles([
             entry for entry in _subtitle_entries(audio_text, audio_base)
             if entry["url"] not in video_subtitle_urls
-        ]
+        ], audio_lang, others=False)
         audio_media = dict(audio)
         audio_media["url"] = selected_audio_url
         audio_media["manifest"] = ""
@@ -1238,11 +1269,17 @@ class HLSProxyDualMixin:
             )
         )
         # Subtitle registration only needs the session token and the audio
-        # source, so it runs while the (slow) sync is still working.
+        # source, so it runs while the (slow) sync is still working. The audio
+        # comes first and a few requests at a time: a crowded source answers 503.
+        subtitle_slots = asyncio.Semaphore(_SUBTITLE_REQUESTS)
+
+        async def _register_after_audio(entry: dict, session_token: str) -> dict | None:
+            await asyncio.wait({prepared_task})
+            async with subtitle_slots:
+                return await self._register_dual_subtitle(request, audio, entry, session_token)
+
         subtitle_tasks = [
-            asyncio.create_task(
-                self._register_dual_subtitle(request, audio, entry, token)
-            )
+            asyncio.create_task(_register_after_audio(entry, token))
             for entry in audio_subtitle_entries
         ]
         subtitle_tasks += [
