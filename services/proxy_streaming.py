@@ -1985,6 +1985,15 @@ class HLSProxyStreamingMixin:
                         if re_manifest_resp:
                             return re_manifest_resp
 
+                    if resp.status == 403 and request.query.get("direct_hls") == "1" and not request.get("dual_retried"):
+                        # DUAL has just read this playlist: the refusal is usually momentary.
+                        request["dual_retried"] = True
+                        await asyncio.sleep(1)
+                        return await self._proxy_stream(
+                            request, stream_url, stream_headers, bypass_warp=bypass_warp, forced_proxy=forced_proxy,
+                            force_direct=force_direct, extractor_key=extractor_key, stream_key=stream_key,
+                        )
+
                     error_body = await resp.content.read(4096) or b""
                     routing = safe_log_route(session_proxy or forced_proxy)
                     logger.warning(

@@ -4,12 +4,15 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è l'u
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
-## v2.18.4-h2: sottotitoli in DUAL
+## v2.18.4-h2: DUAL più affidabile
 
 ### Correzioni
 - I sottotitoli italiani e inglesi della fonte audio non si perdono più: si cercano fra tutti, non solo fra i primi 12, e si chiedono solo quelli. Se mancano entrambi, restano gli altri.
 - Prima l'audio, poi i sottotitoli, due alla volta: una fonte sovraccarica non fa più fallire la preparazione.
 - Se la fonte è occupata (429, 503) si riprova due volte, anche durante la visione per i file dei sottotitoli.
+- Titoli lenti a prepararsi: DUAL risponde al player dopo 8 secondi, non più 45. Se il player si stacca la preparazione continua, e il tentativo dopo è più rapido. Richieste uguali ne condividono una sola. Dopo gli 8 secondi un errore si vede solo nel log.
+- Se il server del video rifiuta la playlist (403) si riprova una volta.
+- `vixcloud` segue le impostazioni di `vixsrc`, WARP Off compreso.
 
 ### Note
 - Immagine: `ghcr.io/lightwalker01/easyproxy:v2.18.4-h2`, solo `linux/amd64`.

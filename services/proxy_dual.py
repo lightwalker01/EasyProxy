@@ -62,9 +62,9 @@ _LANGUAGE_ALIASES = {
 }
 _SAFE_HEADERS = re.compile(r"^[A-Za-z0-9-]+$")
 _DUAL_SYNC_TIMEOUT_SECONDS = 120
-# Cloudflare's 524 fires after ~100 s without an origin response; start
-# streaming the master with margin instead of waiting for the whole build.
-DUAL_STREAM_AFTER_SECONDS = 45.0
+# Some players give up after 15 s of silence: start streaming the master
+# before that instead of waiting for the whole build.
+DUAL_STREAM_AFTER_SECONDS = 8.0
 # Answers that a crowded source gives for a moment: worth another try.
 _BUSY_STATUSES = {429, 503}
 _BUSY_DELAYS = (0.5, 1.5)
@@ -1487,11 +1487,11 @@ class HLSProxyDualMixin:
     async def _stream_dual_master(self, request, task: asyncio.Task):
         """Send a chunked HLS master now and finish it when the build ends.
 
-        A cold DUAL build can exceed Cloudflare's ~100 s origin timeout; the
-        heartbeats are valid HLS comment lines that keep the edge reading.
+        The heartbeats are valid HLS comment lines that keep the player reading.
+        If it leaves, the build goes on: its measure makes the next try quick.
         """
-        logger.warning(
-            "[DUAL] master build still running after %.1fs; streaming early to keep the edge alive",
+        logger.info(
+            "[DUAL] master build still running after %.1fs; streaming early to keep the player waiting",
             DUAL_STREAM_AFTER_SECONDS,
         )
         response = web.StreamResponse(
@@ -1530,12 +1530,25 @@ class HLSProxyDualMixin:
                     await response.write((text + "\n").encode("utf-8"))
             await response.write_eof()
             return response
-        except (ConnectionResetError, asyncio.CancelledError):
-            task.cancel()
-            raise
-        finally:
-            if not task.done():
-                task.cancel()
+        except ConnectionResetError:
+            logger.warning("[DUAL] the player left before the title was ready; preparation goes on")
+            return response
+
+    def _dual_build(self, request, body: dict) -> asyncio.Task:
+        """One build per link, shared by the players that ask for it meanwhile."""
+        builds = self.__dict__.setdefault("_dual_builds", {})
+        key = (get_public_base_url(request), request.query.get("api_password"), json.dumps(body, sort_keys=True))
+        task = builds.get(key)
+        if task is None:
+            task = builds[key] = asyncio.create_task(self._build_dual_result(request, body))
+
+            def finished(done: asyncio.Task) -> None:
+                builds.pop(key, None)
+                if not done.cancelled():
+                    done.exception()  # maybe nobody is waiting any more
+
+            task.add_done_callback(finished)
+        return task
 
     async def handle_dual_server_m3u8(self, request):
         """Build a combined HLS master from a Base64 JSON descriptor."""
@@ -1556,7 +1569,7 @@ class HLSProxyDualMixin:
             ).strip().lower()
             if bypass_query in {"1", "true", "yes", "on"}:
                 body["bypass_audio_language"] = True
-            task = asyncio.create_task(self._build_dual_result(request, body))
+            task = self._dual_build(request, body)
             done, _ = await asyncio.wait({task}, timeout=DUAL_STREAM_AFTER_SECONDS)
             if not done:
                 return await self._stream_dual_master(request, task)

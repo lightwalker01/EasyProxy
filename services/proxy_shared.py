@@ -286,6 +286,8 @@ def get_extractor_routing_overrides(extractor_key: str | None) -> tuple[bool, bo
         return False, False
 
     base_key = key.replace("_direct", "").replace("_noproxy", "")
+    if base_key == "vixcloud":  # same extractor and same settings as vixsrc
+        base_key = "vixsrc"
 
     def configured(name: str) -> set[str]:
         values = _config_store.get(name, [])

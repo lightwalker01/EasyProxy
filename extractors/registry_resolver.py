@@ -191,7 +191,8 @@ _ENTRIES = (
     _Entry("vixcloud", VixSrcExtractor, hosts=("vixcloud",),
            match=_all_of(_sub("vixcloud.co/", "unitv.mom/", lower=True),
                          _sub("/embed/", "/playlist/", lower=True)),
-           url_proxy=lambda url, bypass_warp: urllib.parse.urlparse(url).netloc or "vixcloud.co"),
+           url_proxy=lambda url, bypass_warp: urllib.parse.urlparse(url).netloc or "vixcloud.co",
+           key_name="vixsrc", host_build_name="vixsrc"),  # stesse impostazioni di vixsrc
     _Entry("sportsonline", SportsonlineExtractor,
            hosts=("sportsonline",),
            match=lambda url, parsed: _is_sportsonline_candidate(url),
