@@ -4,6 +4,19 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è l'u
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
+## v2.18.4-h3: doppia traccia in DUAL
+
+### Novità
+- DUAL offre due tracce: l'italiano, predefinito, e l'audio originale, da scegliere nel player. Se la fonte del video ha già tracce separate, si riportano quelle, con il loro nome.
+- Il video arriva al player com'è, senza modifiche e senza aspettare il pezzo intero. Prima l'audio originale veniva nascosto, e Safari rifiutava il video.
+- I formati audio sono dichiarati per quello che sono (AAC, AC-3, E-AC-3): decide il player.
+
+### Correzioni
+- L'audio scelto può essere anche in Dolby (AC-3, E-AC-3): prima falliva sempre.
+
+### Note
+- Nei browser che usano hls.js su PC (per esempio Stremio Web in Chrome) i video fMP4 con l'audio incluso si bloccano, e quelli con audio Dolby non partono. Safari, VLC e i video MPEG-TS o con tracce separate non ne risentono.
+
 ## v2.18.4-h2: DUAL più affidabile
 
 ### Correzioni

@@ -55,6 +55,30 @@ def video_track_id(data: bytes) -> int:
     return videos[0]
 
 
+def audio_tracks(init: bytes) -> list[tuple[str, str]]:
+    """(codec, language) of every audio track in an fMP4 init segment, "" when unknown."""
+    def find(name, start, end):
+        return next(((p, e) for kind, _, p, e in boxes(init, start, end) if kind == name), (end, end))
+
+    tracks = []
+    for kind, _, start, end in boxes(init, *find(b"moov", 0, len(init))):
+        if kind != b"trak":
+            continue
+        media = find(b"mdia", start, end)
+        handler, _ = find(b"hdlr", *media)
+        if init[handler + 8:handler + 12] != b"soun":
+            continue
+        entry, _ = find(b"stsd", *find(b"stbl", *find(b"minf", *media)))
+        codec = init[entry + 12:entry + 16].decode("latin-1")
+        header, limit = find(b"mdhd", *media)
+        offset = header + (32 if header < limit and init[header] == 1 else 20)
+        packed = int.from_bytes(init[offset:offset + 2], "big")
+        language = "".join(chr((packed >> shift & 31) + 96) for shift in (10, 5, 0))
+        known = language.isalpha() and language.isascii() and language != "und"
+        tracks.append(("mp4a.40.2" if codec in ("mp4a", "enca") else codec, language if known else ""))
+    return tracks
+
+
 def video_only(data: bytes, track_id: int) -> bytes:
     """Replace other track boxes with equal-size free boxes.
 

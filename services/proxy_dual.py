@@ -30,7 +30,7 @@ from services.proxy_shared import (
 )
 from services.dual import service as dual_service
 from services.dual.security import resolves_publicly, valid_public_url
-from services.dual.video import video_track_id
+from services.dual.video import audio_tracks
 from services.features import ExtractorDisabledError
 from utils.hls_master import attributes, is_master, master_entries
 
@@ -60,6 +60,7 @@ _LANGUAGE_ALIASES = {
     "hin": {"hi", "hin", "hindi", "hindi 5.1 (dd+)"},
     "rus": {"ru", "rus", "russian", "russo", "russian 5.1 (dd+)"},
 }
+_AUDIO_CODECS = {"mp4a", "ac-3", "ac-4", "ec-3", "opus", "vorbis", "alac", "flac"}
 _SAFE_HEADERS = re.compile(r"^[A-Za-z0-9-]+$")
 _DUAL_SYNC_TIMEOUT_SECONDS = 120
 # Some players give up after 15 s of silence: start streaming the master
@@ -575,6 +576,7 @@ class HLSProxyDualMixin:
             "language": language,
             "name": selected.get("NAME") or "",
             "hls_language": selected.get("LANGUAGE") or "",
+            "group": selected.get("GROUP-ID") or "",
         }
 
     @staticmethod
@@ -1040,6 +1042,23 @@ class HLSProxyDualMixin:
             "#EXT-X-VERSION:7",
             f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="dual-audio",LANGUAGE="{language}",NAME="{name}",DEFAULT=YES,AUTOSELECT=YES,URI="{audio_url}"',
         ]
+        # The original audio stays selectable. Without URI it is the one inside
+        # the video, which reaches the player untouched (RFC 8216, 4.3.4.2.1).
+        names = {name}
+        for item in result.get("original_audio") or []:
+            label = base = str(item["name"]).replace('"', "'")
+            number = 2
+            while label in names:
+                label, number = f"{base} {number}", number + 1
+            names.add(label)
+            original_language = str(item["language"]).replace('"', "'")
+            language_attr = f',LANGUAGE="{original_language}"' if original_language else ""
+            uri = str(item["url"]).replace('"', "%22")
+            uri_attr = f',URI="{uri}"' if uri else ""
+            lines.append(
+                f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="dual-audio"{language_attr},NAME="{label}",'
+                f"DEFAULT=NO,AUTOSELECT=YES{uri_attr}"
+            )
         groups: list[str] = []
         group_id = "dual-subs"
         default_used = False
@@ -1074,24 +1093,34 @@ class HLSProxyDualMixin:
         return "\n".join(lines)
 
     @staticmethod
-    def _video_codecs(text: str, base_url: str, video_url: str) -> str:
-        """CODECS reali della variante scelta (hls.js li usa per il SourceBuffer)."""
-        try:
-            variants, _ = _master_entries(text, base_url)
-            for item in variants:
-                if item.get("url") != video_url:
-                    continue
-                raw = str(item["attributes"].get("CODECS", ""))
-                video = next((
-                    part.strip() for part in raw.split(",")
-                    if part.strip().split(".")[0].lower() not in
-                    {"mp4a", "ac-3", "ac-4", "ec-3", "opus", "vorbis", "alac"}
-                ), "")
-                if video:
-                    return f"{video},mp4a.40.2"
-        except (AttributeError, TypeError, ValueError):
-            pass
-        return "avc1.640028,mp4a.40.2"
+    def _variant_codecs(text: str, base_url: str, matches) -> tuple[str, list[str]]:
+        """Video codec and audio codecs declared by the first variant that matches."""
+        variants, _ = _master_entries(text, base_url)
+        raw = next((item["attributes"].get("CODECS", "") for item in variants if matches(item)), "")
+        codecs = [part.strip() for part in raw.split(",") if part.strip()]
+        audio = [codec for codec in codecs if codec.split(".")[0].lower() in _AUDIO_CODECS]
+        return next((codec for codec in codecs if codec not in audio), ""), audio
+
+    @staticmethod
+    def _original_audio(text: str, base_url: str, video_url: str, wanted: str, embedded) -> list[dict]:
+        """Audio that comes with the video; no "url" means inside the video itself.
+
+        `embedded` lists the tracks of an fMP4 video, None when it cannot be known.
+        """
+        entries = master_entries(text.splitlines(), base_url)
+        group = next((entry.attributes.get("AUDIO") for entry in entries
+                      if entry.kind == "variant" and entry.url == video_url), None)
+        declared = [entry for entry in entries if entry.kind == "media" and entry.type == "AUDIO"
+                    and (not group or entry.attributes.get("GROUP-ID") == group)]
+        if declared:
+            return [
+                {"name": entry.attributes.get("NAME") or "Originale",
+                 "language": entry.attributes.get("LANGUAGE") or "", "url": entry.url}
+                for entry in declared if not _language_match(entry.attributes, wanted)
+            ]
+        if embedded == []:
+            return []
+        return [{"name": "Originale", "language": embedded[0][1] if embedded else "", "url": ""}]
 
     async def _build_dual_result(self, request, body: dict) -> dict:
         requested_audio_lang = str(
@@ -1422,16 +1451,15 @@ class HLSProxyDualMixin:
             "audio_url": self._audio_url_with_sync(str(prepared.get("url") or ""), synced),
             "audio_hid": audio_hid,
             "sync": synced,
-            "video_codecs": self._video_codecs(video_text, video_base, video_url),
         }
         if bridge_used:
             result["sync_bridge"] = "eng"
-        # Discover the actual video ID; do not assume that video is track 1.
+        # What the video already carries: its audio is declared, never removed.
+        embedded = None
         video_media = dict(video, url=video_url, manifest="")
         media_text, media_base = await self._manifest(video_media)
         map_line = next((line for line in media_text.splitlines() if line.startswith("#EXT-X-MAP:")), "")
         map_uri = re.search(r'URI="([^"]+)"', map_line)
-        track_id = 0
         if map_uri:
             init_url = ManifestRewriter._inherit_query_if_missing(
                 urljoin(media_base, map_uri.group(1)), urllib.parse.urlparse(media_base).query
@@ -1443,15 +1471,35 @@ class HLSProxyDualMixin:
                 start = int(byte_range.group(2) or 0)
                 init_source["headers"] = dict(video_media.get("headers") or {})
                 init_source["headers"]["Range"] = f"bytes={start}-{start + length - 1}"
-            init_bytes, _ = await self._fetch_dual(init_source, binary=True)
-            if byte_range and len(init_bytes) != length:
-                # Some origins ignore Range and return the complete object.
-                init_bytes = init_bytes[start:start + length]
             try:
-                track_id = video_track_id(init_bytes)
-            except ValueError as exc:
-                raise DualLinksError(502, str(exc)) from exc
-        result["video_url"] = self._dual_video_proxy_url(request, video_url, video, track_id)
+                init_bytes, _ = await self._fetch_dual(init_source, binary=True)
+                if byte_range and len(init_bytes) != length:
+                    # Some origins ignore Range and return the complete object.
+                    init_bytes = init_bytes[start:start + length]
+                embedded = audio_tracks(init_bytes)
+            except (DualLinksError, ValueError) as exc:
+                logger.warning("[DUAL] original audio format unknown: %s", exc)
+        original = self._original_audio(video_text, video_base, video_url, audio_lang, embedded)
+        video_codec, original_codecs = self._variant_codecs(
+            video_text, video_base, lambda item: item["url"] == video_url
+        )
+        if embedded:
+            original_codecs = [embedded[0][0]]
+        _, audio_codecs = self._variant_codecs(
+            audio_text, audio_base,
+            lambda item: audio_meta.get("group") and item["attributes"].get("AUDIO") == audio_meta["group"],
+        )
+        result["original_audio"] = [
+            {**item, "url": item["url"] and self._dual_video_proxy_url(request, item["url"], video)}
+            for item in original
+        ]
+        # Every format is declared as it is: the player decides what it can use.
+        result["video_codecs"] = ",".join(dict.fromkeys([
+            video_codec or "avc1.640028",
+            *(audio_codecs if len(audio_codecs) == 1 else ["mp4a.40.2"]),
+            *(codec for codec in original_codecs if original and codec),
+        ]))
+        result["video_url"] = self._dual_video_proxy_url(request, video_url, video)
         result["m3u8"] = self._dual_master(result)
         mark("master")
         logger.info(
