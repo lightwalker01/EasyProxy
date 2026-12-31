@@ -32,6 +32,8 @@ Da qui il numero di base è l'ultima versione dell'originale esaminata, anche qu
 
 ### Note
 - Immagine: `ghcr.io/lightwalker01/easyproxy:v2.18.4-h1`, solo `linux/amd64`.
+- Provato in GitHub Codespaces insieme a JanuSync, con siti veri: installazione, avvio, Movy e DUAL. Su CasaOS, con una beta precedente: avvio, avviso di nuova versione, WARP e DUAL.
+- Non ancora provati su siti veri: estrattori `vixsrc` e `cinejoy`, StreamViX, il nuovo cambio di porta di WARP.
 - I pacchetti Debian (FFmpeg, Chromium, Tor) non hanno una versione fissa: si aggiornano con le immagini base.
 
 ## v2.15.21-h3: funzioni attive
