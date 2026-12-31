@@ -4,6 +4,16 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è l'u
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
+## v2.18.4-h2: sottotitoli in DUAL
+
+### Correzioni
+- I sottotitoli italiani e inglesi della fonte audio non si perdono più: si cercano fra tutti, non solo fra i primi 12, e si chiedono solo quelli. Se mancano entrambi, restano gli altri.
+- Prima l'audio, poi i sottotitoli, due alla volta: una fonte sovraccarica non fa più fallire la preparazione.
+- Se la fonte è occupata (429, 503) si riprova due volte, anche durante la visione per i file dei sottotitoli.
+
+### Note
+- Immagine: `ghcr.io/lightwalker01/easyproxy:v2.18.4-h2`, solo `linux/amd64`.
+
 ## v2.18.4-h1: build stabile, Movy su più server, WARP
 
 Da qui il numero di base è l'ultima versione dell'originale esaminata, anche quando se ne prende solo una parte. Cosa è rimasto fuori è scritto sotto.
@@ -33,7 +43,7 @@ Da qui il numero di base è l'ultima versione dell'originale esaminata, anche qu
 ### Note
 - Immagine: `ghcr.io/lightwalker01/easyproxy:v2.18.4-h1`, solo `linux/amd64`.
 - Provato in GitHub Codespaces insieme a JanuSync, con siti veri: installazione, avvio, Movy e DUAL. Su CasaOS, con una beta precedente: avvio, avviso di nuova versione, WARP e DUAL.
-- Non ancora provati su siti veri: estrattori `vixsrc` e `cinejoy`, StreamViX, il nuovo cambio di porta di WARP.
+- Dopo il rilascio: Health Check con e senza WARP, `vixsrc` e `cinejoy` compresi; StreamViX con StreamingCommunity e VidXgo.
 - I pacchetti Debian (FFmpeg, Chromium, Tor) non hanno una versione fissa: si aggiornano con le immagini base.
 
 ## v2.15.21-h3: funzioni attive

@@ -21,7 +21,7 @@ from urllib.parse import urljoin, urlparse
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from .audio import AudioStore
-from .http_client import download_asset
+from .http_client import AssetFetchError, download_asset
 from .routing import RoutingOptions
 from .security import valid_public_url
 
@@ -29,6 +29,8 @@ from .security import valid_public_url
 MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
 MAX_SEGMENT_BYTES = 8 * 1024 * 1024
 MPEGTS_TIMESCALE = 90000
+# Pauses before asking again when the source is busy (429, 503).
+BUSY_DELAYS = (0.5, 1.5)
 
 _CUE = re.compile(
     r"^([ \t]*)((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})[ \t]*-->[ \t]*"
@@ -349,14 +351,21 @@ class SubtitleStore:
     async def _fetch(self, metadata: dict, url: str) -> bytes:
         with tempfile.TemporaryDirectory(prefix="dual-sub-") as directory:
             destination = Path(directory) / "asset"
-            await download_asset(
-                url,
-                metadata.get("headers") or {},
-                destination,
-                metadata.get("routing"),
-                max_bytes=MAX_SEGMENT_BYTES,
-            )
-            return destination.read_bytes()
+            for delay in (*BUSY_DELAYS, None):
+                try:
+                    await download_asset(
+                        url,
+                        metadata.get("headers") or {},
+                        destination,
+                        metadata.get("routing"),
+                        max_bytes=MAX_SEGMENT_BYTES,
+                    )
+                    return destination.read_bytes()
+                except AssetFetchError as exc:
+                    # Players do not ask again for a subtitle that failed once.
+                    if delay is None or exc.upstream_status not in (429, 503):
+                        raise
+                await asyncio.sleep(delay)
 
     def _decrypt(self, track: dict, index: int, data: bytes) -> bytes:
         metadata = track["metadata"]
