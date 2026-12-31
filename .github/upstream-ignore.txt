@@ -25,3 +25,4 @@ d624847 ntv e streamcorner: tolti o spenti
 4874268 indirizzi di prova di quegli estrattori
 1cd71b3 NTV tramite dlstreams: spento
 4c2faa5 Trawl ufficiale 2.1.0, valutato il 31/12/2026
+a2b66d8 installazione di Trawl, valutato il 31/12/2026

@@ -16,6 +16,8 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 
 ### Note
 - Immagine: `ghcr.io/lightwalker01/easyproxy:v2.18.4-h2`, solo `linux/amd64`.
+- Provato su CasaOS: Health Check con WARP, StreamViX con StreamingCommunity, DUAL con un titolo già noto e uno mai misurato, sottotitoli italiani e inglesi.
+- Con alcuni video l'audio originale compare come traccia senza nome: si sistemerà con la doppia traccia.
 
 ## v2.18.4-h1: build stabile, Movy su più server, WARP
 
