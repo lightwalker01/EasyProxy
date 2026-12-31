@@ -34,6 +34,12 @@ class AudioStore:
     MAX_REDIRECTS = 5
     MAX_SEGMENT_BYTES = 20 * 1024 * 1024
     MAX_CACHED_FRAGMENTS = 6
+    # Silence must use the same format as the track it precedes.
+    _ENCODERS = {
+        b"mp4a": ["aac", "-profile:a", "aac_low", "-b:a", "64k"],
+        b"ac-3": ["ac3", "-b:a", "384k"],
+        b"ec-3": ["eac3", "-b:a", "384k"],
+    }
 
     def __init__(self, root: str, proxy: str = "", max_bytes: int | None = None):
         self.default_routing = RoutingOptions(forced_proxy=proxy.strip() or None)
@@ -46,8 +52,8 @@ class AudioStore:
         self._pinned: dict[str, int] = {}
         self._active: dict[str, int] = {}
         self._prefetch_tasks: set[asyncio.Task] = set()
-        # Silent lead-in fragments keyed by (sample_rate, channels, duration_ms).
-        self._gap_cache: dict[tuple[int, int, int], bytes] = {}
+        # Silent lead-in fragments keyed by (encoder, sample_rate, channels, duration_ms).
+        self._gap_cache: dict[tuple[str, int, int, int], bytes] = {}
         self._refresher = None
 
     def set_refresher(self, callback) -> None:
@@ -469,18 +475,24 @@ class AudioStore:
             command = ["ffmpeg", "-v", "error", "-allowed_extensions", "ALL", "-protocol_whitelist", "file,crypto", "-i", "input.m3u8"]
             if item["trim"] > 0.001:
                 command += ["-ss", f"{item['trim']:.6f}"]
-            command += ["-c:a", "copy", "-bsf:a", "aac_adtstoasc", "-f", "hls", "-hls_time", "99999", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4", "-hls_segment_filename", "f%d.m4s", "-hls_list_size", "0", "-y", "output.m3u8"]
-            process = await asyncio.create_subprocess_exec(*command, cwd=work, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-            try:
-                _, error = await asyncio.wait_for(process.communicate(), timeout=60)
-            except BaseException:
-                if process.returncode is None:
-                    process.kill()
-                    await process.communicate()
-                raise
+            output = ["-f", "hls", "-hls_time", "99999", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4", "-hls_segment_filename", "f%d.m4s", "-hls_list_size", "0", "-y", "output.m3u8"]
             made = work / "f0.m4s"
-            if process.returncode or not made.exists():
-                raise RuntimeError((error.decode(errors="replace") or "ffmpeg failed")[:300])
+            while True:
+                # AAC needs this filter, which refuses every other format.
+                aac = [] if track.get("not_aac") else ["-bsf:a", "aac_adtstoasc"]
+                process = await asyncio.create_subprocess_exec(*command, "-c:a", "copy", *aac, *output, cwd=work, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+                try:
+                    _, error = await asyncio.wait_for(process.communicate(), timeout=60)
+                except BaseException:
+                    if process.returncode is None:
+                        process.kill()
+                        await process.communicate()
+                    raise
+                if not process.returncode and made.exists():
+                    break
+                if not aac or b"not supported by the bitstream filter" not in error:
+                    raise RuntimeError((error.decode(errors="replace") or "ffmpeg failed")[:300])
+                track["not_aac"] = True
             init_data = (work / "init.mp4").read_bytes()
             fragment = bytearray(made.read_bytes())
             timescale = 48000
@@ -494,18 +506,19 @@ class AudioStore:
             return init_data, bytes(fragment)
 
     @classmethod
-    def _audio_format(cls, init_data: bytes) -> tuple[int, int]:
-        """Return (sample_rate, channels) from the init segment's mp4a entry."""
+    def _audio_format(cls, init_data: bytes) -> tuple[int, int, list[str]]:
+        """Return (sample_rate, channels, encoder options) from the init segment."""
         found = cls._find_box(init_data, [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stsd"])
         if found:
             position, _, header = found
             entry = position + header + 8  # skip version/flags + entry_count
-            if init_data[entry + 4:entry + 8] == b"mp4a":
+            encoder = cls._ENCODERS.get(init_data[entry + 4:entry + 8])
+            if encoder:
                 channels = struct.unpack(">H", init_data[entry + 24:entry + 26])[0]
                 sample_rate = struct.unpack(">I", init_data[entry + 32:entry + 36])[0] >> 16
                 if sample_rate and channels:
-                    return sample_rate, channels
-        return 48000, 2
+                    return sample_rate, channels, encoder
+        return 48000, 2, cls._ENCODERS[b"mp4a"]
 
     async def gap_fragment(self, hid: str, offset: float, rate: float, duration: float) -> bytes:
         """Silent fragment covering [0, duration) before the first shifted segment.
@@ -518,18 +531,18 @@ class AudioStore:
         if not timeline:
             raise ValueError("empty audio timeline")
         init_data, _ = await self.fragment_bytes(hid, timeline[0]["idx"], offset, rate)
-        sample_rate, channels = self._audio_format(init_data)
-        key = (sample_rate, channels, int(round(duration * 1000)))
+        sample_rate, channels, encoder = self._audio_format(init_data)
+        key = (encoder[0], sample_rate, channels, int(round(duration * 1000)))
         cached = self._gap_cache.get(key)
         if cached is not None:
             return cached
         with tempfile.TemporaryDirectory(prefix=f"dual-gap-{hid}-") as temp_dir:
             work = Path(temp_dir)
-            layout = "mono" if channels == 1 else "stereo" if channels == 2 else f"{channels}c"
+            layout = "mono" if channels == 1 else "stereo" if channels == 2 else "5.1" if channels == 6 else f"{channels}c"
             command = [
                 "ffmpeg", "-v", "error", "-f", "lavfi",
                 "-i", f"anullsrc=r={sample_rate}:cl={layout}",
-                "-t", f"{duration:.6f}", "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "64k",
+                "-t", f"{duration:.6f}", "-c:a", *encoder,
                 "-f", "hls", "-hls_time", "99999", "-hls_playlist_type", "vod",
                 "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
                 "-hls_segment_filename", "f%d.m4s", "-hls_list_size", "0", "-y", "output.m3u8",

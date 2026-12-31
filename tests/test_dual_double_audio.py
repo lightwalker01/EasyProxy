@@ -1,9 +1,13 @@
 """DUAL: italiano predefinito, originale selezionabile, video mai modificato, formati dichiarati per quello che sono."""
+import asyncio
 import re
+import shutil
+import subprocess
 
 import pytest
 from tests.test_dual_subtitles import Source, build
 
+from services.dual.audio import AudioStore
 from services.dual.video import audio_tracks
 from utils.hls_master import attributes
 
@@ -93,3 +97,37 @@ def test_audio_inside_the_video(monkeypatch, tmp_path, header, original, codecs)
 def test_audio_declared_by_the_video_source(monkeypatch, tmp_path, media, original):
     video = STREAM.format(media, ',CODECS="hvc1.2.4.L153.B0,ec-3",AUDIO="o"')
     assert play(monkeypatch, tmp_path, video) == (original, "hvc1.2.4.L153.B0,mp4a.40.2,ec-3")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="serve ffmpeg")
+@pytest.mark.parametrize("codec, entry", [("aac", b"mp4a"), ("ac3", b"ac-3"), ("eac3", b"ec-3")])
+def test_every_audio_format_can_be_shifted(monkeypatch, tmp_path, codec, entry):
+    source = tmp_path / "voce.ts"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=1000:r=48000:d=2", "-ac", "2",
+                    "-c:a", codec, str(source)], check=True)
+    store = AudioStore(str(tmp_path / "store"))
+
+    async def download(_hid, _metadata, target, index=None):
+        target.write_bytes(source.read_bytes())
+
+    metadata = {"durs": [2.0], "iv": "", "init": ""}
+    monkeypatch.setattr(store, "_download_with_refresh", download)
+    monkeypatch.setattr(store, "metadata", lambda _hid: metadata)
+    monkeypatch.setattr(store, "timeline", lambda *_: [{"idx": 0, "trim": 0.0, "start": 1.5, "duration": 2.0}])
+
+    async def main():
+        shared = {"metadata": metadata, "key": b""}
+        header, fragment = await store._convert("a" * 8, 0, 1.5, 1.0, shared)
+
+        async def ready(*_):
+            return header, fragment
+
+        monkeypatch.setattr(store, "fragment_bytes", ready)
+        return header, await store.gap_fragment("a" * 8, 1.5, 1.0, 1.5) + fragment
+
+    header, media = asyncio.run(main())
+    assert entry in header
+    whole = tmp_path / "tutto.mp4"
+    whole.write_bytes(header + media)
+    check = subprocess.run(["ffmpeg", "-v", "error", "-i", str(whole), "-f", "null", "-"], capture_output=True, text=True)
+    assert check.returncode == 0 and not check.stderr
