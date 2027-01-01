@@ -125,6 +125,12 @@ class Watcher:
             time.sleep(0.25)
 
 
+def back_or_forth(case) -> float:
+    """Dove saltare: avanti o, se la visione riprende da metà, indietro di poco. Più indietro, con la fine del filmato
+    già scaricata, l'hls.js di Stremio lascia un buco: difetto suo, vedi il README."""
+    return case.resume - 5 if case.resume else 20
+
+
 def watch(browser, url: str, case, dolby: bool):
     watcher = Watcher(browser, case.name)
     try:
@@ -136,8 +142,8 @@ def watch(browser, url: str, case, dolby: bool):
         if others:
             browser.choose(state["tracks"].index(others[0]))
             watcher.advances(others[0], state["time"] + 2)
-        browser.seek(20 if not case.resume else 4)
-        state = watcher.advances(others[0] if others else "Italian", 22 if not case.resume else 6)
+        browser.seek(back_or_forth(case))
+        state = watcher.advances(others[0] if others else "Italian", back_or_forth(case) + 2)
         if others:  # il cambio dopo un salto
             browser.choose(state["tracks"].index("Italian"))
             watcher.advances("Italian", state["time"] + 2)
@@ -173,7 +179,7 @@ def test_plays(case, player, proxy, request):
         if case.original and readable and tracks:
             browser.choose(1)
             listener.becomes(case.original)
-            browser.seek(20 if not case.resume else 4)
+            browser.seek(back_or_forth(case))
             listener.becomes(case.original)
             browser.choose(0)
             listener.becomes("ita")

@@ -113,6 +113,10 @@ Si è deciso di non correggerlo in EasyProxy. Gli spostamenti non bastano, e par
 
 Su un dispositivo vero (Safari 26.6) la pagina `/prova` ha dato "Media failed to decode" in 3 cambi su 4, con *Friends* e *Inception*, dopo un salto a 90 secondi. A mano non è successo. Qui non si riproduce: Safari 27.2, filmati di 150 secondi, 203 cambi dopo il salto e 100 senza, nessun errore, né con la `beta.33` né con la `beta.34`. Resta da tenere d'occhio. Il cambio dopo il salto ora fa parte delle prove.
 
+### hls.js di Stremio: tornare indietro verso la fine del film
+
+Se la fine del film è già scaricata e si torna indietro di due pezzi, hls.js 1.5.4 ne scarica uno solo e il film si ferma sul buco. Succede in Safari e in Chrome, anche leggendo la fonte senza EasyProxy, e con o senza cambio di traccia. Con hls.js 1.7.5 no. In un film vero può capitare solo negli ultimi minuti: in un filmato di 150 secondi, tornando indietro da 14 a 4 secondi, non succede. Le prove saltano indietro di un pezzo solo.
+
 ### Il server della voce italiana che dà errore
 
 Con *Mamma ho perso l'aereo* la `beta.33` si fermava in Safari, partiva di rado in Stremio Web e perdeva la voce in VLC. Il server di quell'audio (`sc-u4-01`) ha perso circa metà del film: 47 pezzi su 90 danno HTTP 500, sempre gli stessi. Non cambia nulla aspettando, con altre intestazioni o con una playlist nuova; la macchina è una sola e altri nomi non ce ne sono. Mancano anche pezzi del video, infatti il film si vede male anche da VixSrc senza DUAL.
