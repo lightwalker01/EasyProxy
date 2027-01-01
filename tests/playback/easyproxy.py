@@ -40,6 +40,8 @@ if __name__ == "__main__":
                     lines[n] = line.replace("AUTOSELECT=NO", "AUTOSELECT=YES")
                 if mode == "senza-lingua":
                     lines[n] = re.sub(',LANGUAGE="[^"]*"', "", line)
+        if mode.startswith("start"):
+            lines.insert(2, f"#EXT-X-START:TIME-OFFSET={mode[5:]}")
         return "\n".join(lines)
 
     if mode:

@@ -18,10 +18,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: 'avvio A', kind: 'avvio' }
-          - { name: 'avvio B', kind: 'avvio' }
-          - { name: 'avvio da zero', kind: 'zero' }
-          - { name: 'lingua', kind: 'lingua' }
+          - { name: 'start 0.15 A', offset: '0.15' }
+          - { name: 'start 0.15 B', offset: '0.15' }
+          - { name: 'start 0.5 A', offset: '0.5' }
+          - { name: 'start 0.5 B', offset: '0.5' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -38,13 +38,6 @@ jobs:
       - name: Prove
         run: |
           prova() { python -u -m pytest -q -s --tb=short tests/playback/test_sonda.py | grep -E "SONDA|NOTA|Error|passed|failed" || true; }
-          case ${{ matrix.kind }} in
-            avvio) SONDA='stremio|inception,fmp4-silent|si,no|6' prova ;;
-            zero) SONDA_BF0=1 SONDA='stremio|inception,fmp4-silent|si,no|6' prova ;;
-            lingua)
-              export SONDA='native|inception,friends,fmp4-separate|no|2'
-              for m in "" auto senza-lingua; do SONDA_NOTE="Mac inglese [$m]" SONDA_MASTER=$m prova; done
-              defaults write -g AppleLanguages -array it-IT en-US; defaults write -g AppleLocale it_IT
-              killall Safari cfprefsd || true
-              for m in "" auto; do SONDA_NOTE="Mac italiano [$m]" SONDA_MASTER=$m prova; done ;;
-          esac
+          export SONDA_MASTER=start${{ matrix.offset }}
+          SONDA='stremio|inception,fmp4-silent|si,no|6' prova
+          SONDA='native|inception,friends|no|2' prova
