@@ -1038,10 +1038,9 @@ class HLSProxyDualMixin:
                 label, number = f"{base} {number}", number + 1
             names.add(label)
             uri = str(item["url"]).replace('"', "%22")
-            # Without URI it is the one inside the video (RFC 8216, 4.3.4.2.1).
-            # AUTOSELECT=NO: on a device set to that language Safari would start with it.
+            # Without URI it is the one inside the video (RFC 8216, 4.3.4.2.1)
             originals.append((item.get("codec") or "", _language_attribute(item["language"])
-                              + f',NAME="{label}",DEFAULT=NO,AUTOSELECT=NO' + (f',URI="{uri}"' if uri else "")))
+                              + f',NAME="{label}",DEFAULT=NO,AUTOSELECT=YES' + (f',URI="{uri}"' if uri else "")))
         # A browser without Dolby refuses a variant that declares it: a second
         # variant, with the same video, leaves out the tracks it cannot play.
         common = [item for item in originals if item[0].split(".")[0] in ("", "mp4a", audio_codec.split(".")[0])]
