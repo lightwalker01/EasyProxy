@@ -105,6 +105,66 @@ def mp4_tracks(init: bytes) -> list[Track]:
     return tracks
 
 
+def _edit(init: bytes, trak: tuple[int, int]) -> tuple[int, int]:
+    """Edit list of a track: pause before it, in the film's time units, and part skipped, in the track's own."""
+    at, end = _find(init, trak, b"edts", b"elst")
+    if at == end:
+        return 0, 0
+    pause, size = 0, 8 if init[at] == 1 else 4
+    for entry in range(at + 8, end - 2 * size, 2 * size + 4):
+        duration, skipped = (int.from_bytes(init[field:field + size], "big", signed=signed)
+                             for field, signed in ((entry, False), (entry + size, True)))
+        if skipped >= 0:
+            return pause, skipped
+        pause += duration
+    return pause, 0
+
+
+def mp4_start(init: bytes, segment: bytes) -> float:
+    """Second at which the sound of an fMP4 video begins, or the picture when it is silent.
+
+    `segment` can stop anywhere after the first moof.
+    """
+    def scale(header: int) -> int:
+        return _u32(init, header + (20 if init[header] == 1 else 12))
+
+    clocks = {}
+    film = _find(init, (0, len(init)), b"moov")
+    for kind, _, start, end in boxes(init, *film):
+        if kind == b"trak":
+            media = _find(init, (start, end), b"mdia")
+            (handler, _), (header, _) = _find(init, media, b"hdlr"), _find(init, media, b"mdhd")
+            pause, skipped = _edit(init, (start, end))
+            clocks[_track_id(init, start, end)] = (
+                init[handler + 8:handler + 12], scale(header), skipped,
+                pause and pause / scale(_find(init, film, b"mvhd")[0]))
+    at = 0
+    while segment[at + 4:at + 8] != b"moof":
+        size = _u32(segment, at)
+        if size < 8 or at + size >= len(segment):
+            raise SplitError("no fragment at the beginning of the segment")
+        at += size
+    end = at + _u32(segment, at)
+    if end > len(segment):
+        raise SplitError("fragment header too long")
+    found = {}
+    for kind, _, start, stop in boxes(segment, at + 8, end):
+        if kind != b"traf":
+            continue
+        header, _ = _find(segment, (start, stop), b"tfhd")
+        time, _ = _find(segment, (start, stop), b"tfdt")
+        run, _ = _find(segment, (start, stop), b"trun")
+        handler, rate, skipped, pause = clocks.get(_u32(segment, header + 4), (b"", 0, 0, 0))
+        if not rate or time == stop or run == stop:
+            continue
+        flags, first = _u32(segment, run) & 0xffffff, run + 8
+        first += 4 * sum(bool(flags & bit) for bit in (1, 4, 0x100, 0x200, 0x400))
+        delay = int.from_bytes(segment[first:first + 4], "big", signed=segment[run] == 1) if flags & 0x800 else 0
+        base = int.from_bytes(segment[time + 4:time + (12 if segment[time] == 1 else 8)], "big")
+        found.setdefault(handler, max(0.0, (base + delay - skipped) / rate + pause))
+    return found.get(b"soun", found.get(b"vide", 0.0))
+
+
 class Mp4Splitter:
     def __init__(self, track: int):
         self.track = track
@@ -375,6 +435,24 @@ class TsSplitter:
         return (head + bytes([PACKET - 5, packet[5] & 0x90]) + packet[6:12]).ljust(PACKET, b"\xff")
 
 
+def ts_start(data: bytes) -> float:
+    """As `mp4_start`, from the first bytes of an MPEG-TS segment."""
+    reader, found = TsSplitter(PICTURE), {}
+    for at in range(0, len(data) - PACKET + 1, PACKET):
+        packet = data[at:at + PACKET]
+        reader.feed(packet)
+        pid = (packet[1] & 0x1f) << 8 | packet[2]
+        kind = next((stream.kind for stream in reader.streams if stream.pid == pid), "")
+        if not kind or kind in found or not packet[1] & 0x40:
+            continue
+        pes = packet[4 + (1 + packet[4] if packet[3] & 0x20 else 0):]
+        if pes[:3] == b"\0\0\1" and len(pes) >= 14 and pes[7] & 0x80:
+            found[kind] = ((pes[9] >> 1 & 7) << 30 | pes[10] << 22 | (pes[11] >> 1) << 15 | pes[12] << 7 | pes[13] >> 1) / 90000
+        if SOUND in found:
+            break
+    return found.get(SOUND, found.get(PICTURE, 0.0))
+
+
 def ts_tracks(start: bytes) -> list[Track]:
     """What an MPEG-TS segment carries, from its first packets."""
     reader = TsSplitter(PICTURE)
@@ -389,4 +467,5 @@ def ts_tracks(start: bytes) -> list[Track]:
     return picture[:1] + sound[:1]
 
 
-__all__ = ["PICTURE", "SOUND", "SplitError", "Track", "boxes", "mp4_tracks", "split", "splitter", "ts_tracks"]
+__all__ = ["PICTURE", "SOUND", "SplitError", "Track", "boxes", "mp4_start", "mp4_tracks", "split", "splitter", "ts_start",
+           "ts_tracks"]

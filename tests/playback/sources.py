@@ -64,12 +64,12 @@ class Sources:
 
     def video_folder(self, case: Case) -> str:
         voice, _, codec = (case.included or "").partition(":")
-        return self.media.stream(case.video, voice or None, codec or "aac")
+        return self.media.stream(case.video, voice or None, codec or "aac", case.clock)
 
     def video_master(self, case: Case) -> str:
         lines = ["#EXTM3U"]
         for voice, language, name in case.separate:
-            folder = self.media.stream(voice=voice)
+            folder = self.media.stream(voice=voice, clock=case.clock)
             lines.append(rendition("AUDIO", language, name, f"media/{folder}/index.m3u8", voice == case.separate[0][0]))
         for index, (language, name, how) in enumerate(case.subtitles):
             file = "file.vtt" if how == "vtt" else "index.m3u8"

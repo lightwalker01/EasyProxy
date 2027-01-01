@@ -383,6 +383,26 @@ class AudioStore:
         return None
 
     @classmethod
+    def at_clock(cls, init_data: bytes, fragment: bytes, clock: float) -> bytes:
+        """Fragment moved onto the clock of the video, which seldom begins at zero.
+
+        The offset says which voice goes with which picture; the clock only says
+        what time the pictures carry. Players compare times, not positions.
+        """
+        if clock <= 0:
+            return fragment
+        found = cls._find_box(init_data, [b"moov", b"trak", b"mdia", b"mdhd"])
+        position, _, header = found
+        scale = position + header + (20 if init_data[position + header] == 1 else 12)
+        timescale = struct.unpack(">I", init_data[scale:scale + 4])[0]
+        position, _, header = cls._find_box(fragment, [b"moof", b"traf", b"tfdt"])
+        size = 8 if fragment[position + header] == 1 else 4
+        start = int.from_bytes(fragment[position + header + 4:position + header + 4 + size], "big")
+        moved = bytearray(fragment)
+        cls._patch_time(moved, timescale, start / timescale + clock)
+        return bytes(moved)
+
+    @classmethod
     def _patch_time(cls, fragment: bytearray, timescale: int, start_seconds: float):
         sidx = cls._find_box(bytes(fragment), [b"sidx"])
         if sidx:

@@ -25,9 +25,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-26-intel, macos-15]
+        os: [macos-26, macos-26-intel, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -35,22 +35,24 @@ jobs:
           python-version: '3.12'
       - name: Strumenti
         run: |
-          brew install --quiet ffmpeg switchaudio-osx
-          brew install --quiet --cask blackhole-2ch || true
-          sudo killall coreaudiod || true
-          sleep 3
-          SwitchAudioSource -a || true
-          SwitchAudioSource -s "BlackHole 2ch" || true
-          system_profiler SPAudioDataType || true
+          pip install --quiet --require-hashes -r requirements.txt
+          pip install --quiet pytest==9.2.0
+          # L'ffmpeg di Homebrew, sui Mac Intel, si compila da zero: mezz'ora
+          pip install --quiet --only-binary :all: imageio-ffmpeg==0.7.0
+          mkdir -p "$RUNNER_TEMP/bin"
+          ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/bin/ffmpeg"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           sudo safaridriver --enable
-          pip install --require-hashes -r requirements.txt
-          pip install pytest==9.2.0
-      - name: Il registratore sente il Mac?
-        run: |
-          ffmpeg -v error -y -f lavfi -i sine=1200:d=6 prova.wav
-          afplay prova.wav & sleep 1
-          perl -e 'alarm 20; exec @ARGV' ffmpeg -hide_banner -y -f avfoundation -i ":BlackHole 2ch" -t 3 -af volumedetect -f wav ascolto.wav 2>&1 | tail -20 || true
+          sw_vers; /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" /Applications/Safari.app/Contents/Info.plist
       - name: Prove
-        run: python -m pytest -q -s tests/playback/test_players.py -k "inception or friends or fmp4-separate or ts-included" || true
+        run: python -m pytest -q -s tests/playback/test_players.py -k "inception or friends or fmp4-separate or subs-html or ts-clock or eac3" || true
         env:
           PLAYERS: safari-native,safari-stremio
+      - name: Controllo con la versione di prima
+        run: |
+          git fetch -q --depth 50 origin feat/doppia-traccia
+          git worktree add -q "$RUNNER_TEMP/prima" 158ec8d
+          python -m pytest -q -s tests/playback/test_players.py -k "inception or friends or subs-html" || true
+        env:
+          PLAYERS: safari-native,safari-stremio
+          PLAYBACK_EASYPROXY: ${{ runner.temp }}/prima

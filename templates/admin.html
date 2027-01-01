@@ -507,6 +507,17 @@
             <div id="max-res-list" style="display:flex;flex-wrap:wrap;gap:6px"></div>
         </div>
 
+        <!-- DUAL -->
+        <div class="card card-wide">
+            <h2><span class="icon">🎧</span> DUAL</h2>
+            <p class="help-text">Many videos carry their original audio in the same file as the picture. Browsers, Safari included, accept the added audio only when the two arrive as separate streams. Nothing is re-encoded and quality does not change. Turn this off only if a device has trouble with DUAL titles: the video is then sent untouched.</p>
+            <div class="row">
+                <label>Separate picture and original audio</label>
+                <div id="dual-separate-toggle" class="toggle" onclick="toggleDualSeparate()"></div>
+                <span id="dual-separate-label" class="badge badge-off">OFF</span>
+            </div>
+        </div>
+
         <!-- WARP Exclude Domains -->
         <div class="card card-wide">
             <h2><span class="icon">🚫</span> WARP Exclude Domains</h2>
@@ -905,6 +916,7 @@ async function loadConfig() {
         renderFeatures();
         setToggle('max-res-mpd-toggle', config.max_res_mpd || false);
         setToggle('max-res-hls-toggle', config.max_res_hls || false);
+        setToggle('dual-separate-toggle', config.dual_separate_audio !== false);
         renderExcludeDomains();
         renderProxyExcludeDomains();
 
@@ -1115,8 +1127,13 @@ async function toggleMaxRes(kind) {
     setToggle('max-res-' + kind + '-toggle', newVal);
 }
 
+async function toggleDualSeparate() {
+    const newVal = config.dual_separate_audio === false;
+    if (await saveField('dual_separate_audio', newVal)) setToggle('dual-separate-toggle', newVal);
+}
+
 function humanizeKey(key) {
-    const special = { warp: 'WARP', dvr: 'DVR', mpd: 'MPD', ttl: 'TTL', ssl: 'SSL', url: 'URL', api: 'API' };
+    const special = { warp: 'WARP', dvr: 'DVR', dual: 'DUAL', mpd: 'MPD', ttl: 'TTL', ssl: 'SSL', url: 'URL', api: 'API' };
     return key.split('_').map(w => special[w] || w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 }
 

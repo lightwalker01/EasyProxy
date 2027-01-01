@@ -31,7 +31,7 @@ from services.proxy_shared import (
 from services.dual import service as dual_service
 from services.dual.security import resolves_publicly, valid_public_url
 from services.dual.languages import language_code, rendition_language
-from services.dual.tracks import PICTURE, SOUND, Track, mp4_tracks, ts_tracks
+from services.dual.tracks import PICTURE, SOUND, Track, mp4_start, mp4_tracks, ts_start, ts_tracks
 from services.features import ExtractorDisabledError
 from utils.hls_master import attributes, is_master, master_entries
 
@@ -842,6 +842,7 @@ class HLSProxyDualMixin:
                     "playlist": playlist,
                     "key": base64.b64encode(key_bytes).decode(),
                     "baseUrl": playlist_base,
+                    "onVideoClock": origin == "video",
                     "language": entry.get("language") or "",
                     "name": entry.get("name") or "",
                     "headers": source.get("headers") or {},
@@ -974,7 +975,8 @@ class HLSProxyDualMixin:
         return body
 
     @staticmethod
-    def _audio_url_with_sync(url: str, sync: dict) -> str:
+    def _audio_url_with_sync(url: str, sync: dict, clock: float = 0.0) -> str:
+        """`clock`: time carried by the beginning of the video, in seconds."""
         parts = urllib.parse.urlsplit(str(url))
         query = dict(urllib.parse.parse_qsl(parts.query, keep_blank_values=True))
         try:
@@ -985,7 +987,7 @@ class HLSProxyDualMixin:
             rate_nano = int(round(float(sync.get("rate") or 1) * 1_000_000_000))
         except (TypeError, ValueError):
             rate_nano = 1_000_000_000
-        query.update({"o": str(offset_ms), "r": str(rate_nano)})
+        query.update({"o": str(offset_ms), "r": str(rate_nano), "c": str(round(clock * 1000))})
         return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
 
     @staticmethod
@@ -1122,25 +1124,35 @@ class HLSProxyDualMixin:
         exact = [item for item, language in zip(items, languages) if language and language == language_code(original)]
         return exact or kept
 
-    async def _video_tracks(self, video: dict, video_url: str) -> list[Track] | None:
-        """What the video segments carry; None when they cannot be read or separated."""
+    async def _video_contents(self, video: dict, video_url: str) -> tuple[list[Track] | None, float]:
+        """What the video segments carry (None when they cannot be read or separated), and the time they start from."""
+        tracks = None
         media = dict(video, url=video_url, manifest="")
         try:
             text, base = await self._manifest(media)
             lines = [line.strip() for line in text.splitlines()]
             if any(line.startswith("#EXT-X-BYTERANGE") or "BYTERANGE=" in line
                    or line.startswith("#EXT-X-KEY:") and "METHOD=NONE" not in line for line in lines):
-                return None
+                return None, 0.0
             header = next((re.search(r'URI="([^"]+)"', line) for line in lines if line.startswith("#EXT-X-MAP:")), None)
-            address = header[1] if header else next((line for line in lines if line and line[0] != "#"), "")
-            media["url"] = ManifestRewriter._inherit_query_if_missing(
-                urljoin(base, address), urllib.parse.urlparse(base).query
-            )
-            data, _ = await self._fetch_dual(media, binary=True, limit=0 if header else 64 * 1024)
-            return mp4_tracks(data) if header else ts_tracks(data)
+            first = next((line for line in lines if line and line[0] != "#"), "")
+
+            async def read(address: str, limit: int = 0) -> bytes:
+                url = ManifestRewriter._inherit_query_if_missing(
+                    urljoin(base, address), urllib.parse.urlparse(base).query
+                )
+                return (await self._fetch_dual(dict(media, url=url), binary=True, limit=limit))[0]
+
+            if not header:
+                start = await read(first, 64 * 1024)
+                tracks = ts_tracks(start)
+                return tracks, ts_start(start)
+            init, start = await asyncio.gather(read(header[1]), read(first, 64 * 1024))
+            tracks = mp4_tracks(init)
+            return tracks, mp4_start(init, start)
         except (DualLinksError, ValueError, IndexError) as exc:
-            logger.warning("[DUAL] video left as it is, tracks unknown: %s", exc)
-            return None
+            logger.warning("[DUAL] video %s: %s", "start time unknown" if tracks else "left as it is, tracks unknown", exc)
+            return tracks, 0.0
 
     async def _build_dual_result(self, request, body: dict) -> dict:
         requested_audio_lang = str(
@@ -1336,7 +1348,7 @@ class HLSProxyDualMixin:
             asyncio.create_task(_register_from_video(entry, token))
             for entry in video_subtitle_entries
         ]
-        tracks_task = asyncio.create_task(self._video_tracks(video, video_url))
+        tracks_task = asyncio.create_task(self._video_contents(video, video_url))
 
         audio_hid = ""
         synced = cached_sync
@@ -1439,6 +1451,9 @@ class HLSProxyDualMixin:
             raise
         finally:
             _unpin_all()
+        inside, clock = await tracks_task
+        # Where the video was measured with its own start, the offset already has it
+        clock = max(0.0, clock - float(synced.get("video_start_time") or 0))
         prepared_subtitles = [item for item in prepared_subtitles if item]
         # Separate files cover the languages that the playlists really have not
         for entry in self._external_subtitle_entries(
@@ -1448,8 +1463,7 @@ class HLSProxyDualMixin:
         subtitle_items = []
         for item in filter(None, prepared_subtitles):
             url = dual_service._subtitle_url(request, item["sid"], token)
-            if item["source"] == "audio":
-                url = self._audio_url_with_sync(url, synced)
+            url = self._audio_url_with_sync(url, synced if item["source"] == "audio" else {}, clock)
             subtitle_items.append({**item, "url": url})
         result = {
             "status": status,
@@ -1464,14 +1478,15 @@ class HLSProxyDualMixin:
                 if synced.get("reference_matches_video", True)
                 else ""
             ),
-            "audio_url": self._audio_url_with_sync(str(prepared.get("url") or ""), synced),
+            "audio_url": self._audio_url_with_sync(str(prepared.get("url") or ""), synced, clock),
             "audio_hid": audio_hid,
             "sync": synced,
         }
         if bridge_used:
             result["sync_bridge"] = "eng"
         # Picture and sound of the video reach the player apart: see services/dual/tracks.py
-        inside = await tracks_task
+        if not config_store.get("dual_separate_audio", True):
+            inside = [track._replace(selector="") for track in inside] if inside else inside
         picture = next((track.selector for track in inside or [] if track.kind == PICTURE), "")
         muxed = bool(picture) and any(track.kind == SOUND for track in inside or [])
         original_lang = str(body.get("original_lang") or "").strip()

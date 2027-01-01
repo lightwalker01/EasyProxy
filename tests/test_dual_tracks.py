@@ -1,7 +1,7 @@
 """Separazione di immagini e audio: le forme che ffmpeg non genera. Quelle comuni sono in tests/playback."""
 import pytest
 
-from services.dual.tracks import SplitError, _crc, boxes, split, splitter, ts_tracks
+from services.dual.tracks import SplitError, _crc, boxes, mp4_start, split, splitter, ts_start, ts_tracks
 
 PICTURE, SOUND = [b"IMMAGINE-1", b"IMM-2"], [b"voce1", b"v2"]
 
@@ -142,3 +142,34 @@ def test_mpegts_contents():
 def test_invalid_track(selector):
     with pytest.raises(ValueError):
         splitter(selector)
+
+
+@pytest.mark.parametrize("edits, wanted", [
+    ([], 2.0),                         # 1,5 s più il ritardo della prima immagine
+    ([(0, 24000)], 1.5),               # l'intestazione salta quel ritardo
+    ([(100, -1), (0, 24000)], 1.6),    # e mette una pausa di un decimo
+])
+def test_start_of_an_fmp4_video(edits, wanted):
+    clock = lambda name, rate: box(name, bytes(12), number(rate), bytes(8))
+    table = box(b"elst", bytes(4), number(len(edits)), *(
+        number(length) + skipped.to_bytes(4, "big", signed=True) + number(0x10000) for length, skipped in edits))
+    header = box(b"moov", clock(b"mvhd", 1000), box(
+        b"trak", box(b"tkhd", bytes(12), number(1), bytes(68)), box(b"edts", table),
+        box(b"mdia", clock(b"mdhd", 48000), box(b"hdlr", bytes(8), b"vide", bytes(12)))))
+    run = number(0xa01) + number(1) + number(0) + number(5) + number(24000)
+    first = box(b"moof", box(b"traf", box(b"tfhd", number(0x020000), number(1)), box(b"tfdt", number(0), number(72000)),
+                             box(b"trun", run)))
+    assert mp4_start(header, box(b"styp", b"msdh") + first + b"\0\0") == pytest.approx(wanted)
+    with pytest.raises(SplitError):
+        mp4_start(header, first[:40])
+
+
+def test_start_of_an_mpegts_video():
+    def stamp(pid, ticks):
+        pts = bytes([0x21 | ticks >> 29 & 14, ticks >> 22 & 255, ticks >> 14 & 255 | 1, ticks >> 7 & 255, ticks << 1 & 255 | 1])
+        return packet(pid, b"\0\0\1\xe0\0\0\x80\x80\5" + pts + bytes(20), start=True)
+
+    tables = TS[:376]
+    assert ts_start(tables + stamp(0x101, 133500) + stamp(0x102, 131580)) == pytest.approx(1.462)
+    assert ts_start(tables + stamp(0x101, 2 ** 33 - 90)) == pytest.approx((2 ** 33 - 90) / 90000)
+    assert ts_start(tables) == 0

@@ -3,6 +3,7 @@
 Si scelgono con PLAYERS, per esempio PLAYERS=chrome-stremio,chrome-native,vlc. Senza, queste prove si saltano.
 """
 import os
+import statistics
 import time
 
 import pytest
@@ -12,6 +13,7 @@ from .cases import CASES, known
 from .conftest import free_port
 
 CHOSEN = [name for name in os.environ.get("PLAYERS", "").split(",") if name]
+SYNC = ("inception", "fmp4-separate", "fmp4-resume", "friends", "ts-clock", "ts-clock-separate", "ts-separate")
 DOLBY = {"safari-native"}  # gli altri, nelle versioni usate qui, non decodificano AC-3 ed E-AC-3
 PROGRAMS = {"vlc": players.vlc, "mpv": players.mpv}
 DOLBY |= set(PROGRAMS)
@@ -28,8 +30,8 @@ def cases(test: str):
 
 
 @pytest.fixture(scope="session")
-def site(work):
-    return players.Site(work)
+def site(work, sources):
+    return players.Site(work, sources.media.reference())
 
 
 @pytest.fixture(scope="session")
@@ -76,7 +78,7 @@ class Listener:
         begin = self.state()["now"]
         while True:
             state = self.state()
-            recent = {names for at, names in state["heard"] if at > max(begin, state["now"] - hold)}
+            recent = {names for at, names in state["heard"] if names and at > max(begin, state["now"] - hold)}
             if recent == {voice} and state["now"] - begin > hold:
                 return
             assert state["now"] - begin < patience, f"atteso {voice}: {self.story(state['heard'], begin)}"
@@ -94,6 +96,32 @@ class Listener:
         return ", ".join(f"{names or 'silenzio'} {end - start:.1f}s" for names, start, end in parts)
 
 
+def watch(browser, url: str, case):
+    """Il lettore interno di Safari non si lascia ascoltare dalla pagina: si guarda che il film avanzi e quale traccia è attiva."""
+    def advances(chosen: int, beyond: float):
+        limit = time.time() + 20
+        while True:
+            state = browser.state()
+            assert not state["errors"], state["errors"]
+            if state["time"] > beyond and state["width"] and state["chosen"] == chosen:
+                return state
+            assert time.time() < limit, {**state, "heard": "", "white": "", "silent": ""}
+            time.sleep(0.25)
+
+    browser.open(url, case.resume)
+    try:
+        state = advances(0, case.resume + 3)
+        print("SAFARI", case.name, {**state, "heard": Listener.story(state["heard"]), "white": "", "silent": ""})
+        assert len(state["tracks"]) == len(case.tracks), state["tracks"]
+        if len(state["tracks"]) > 1:
+            browser.choose(1)
+            advances(1, state["time"] + 2)
+        browser.seek(20 if not case.resume else 4)
+        advances(len(state["tracks"]) > 1, 22 if not case.resume else 6)
+    finally:
+        browser.close()
+
+
 @pytest.mark.parametrize("case, player", cases("plays"))
 def test_plays(case, player, proxy, request):
     """Parte in italiano; si sceglie l'originale, si salta, si torna all'italiano."""
@@ -104,6 +132,9 @@ def test_plays(case, player, proxy, request):
             assert heard == {case.original}
         return
     name, engine = player.split("-")
+    if player == "safari-native":
+        return watch(players.Browser(request.getfixturevalue("drivers")(name), request.getfixturevalue("site"), engine),
+                     proxy.link(case), case)
     browser = players.Browser(request.getfixturevalue("drivers")(name), request.getfixturevalue("site"), engine)
     listener = Listener(browser)
     try:
@@ -123,3 +154,30 @@ def test_plays(case, player, proxy, request):
             listener.becomes("ita")
     finally:
         browser.close()
+
+
+def drift(browser, url: str) -> float:
+    """Di quanti millisecondi la voce è in ritardo sulle immagini; negativo se è in anticipo."""
+    browser.open(url)
+    for _ in range(100):
+        time.sleep(0.2)
+        state = browser.state()
+        assert not state["errors"], state["errors"]
+        gaps = [min((at - flash for at in state["silent"]), key=abs) for flash in state["white"] if state["silent"]]
+        gaps = [gap for gap in gaps if abs(gap) < 1800]
+        if len(gaps) == 3:
+            browser.close()
+            return statistics.median(gaps)
+    raise AssertionError(f"sincrono non misurabile: {state['white']} {state['silent']}")
+
+
+@pytest.mark.parametrize("case, player", [item for item in cases("sync") if item.values[1] not in PROGRAMS
+                                          and item.values[0].name in SYNC])
+def test_sync(case, player, proxy, site, drivers):
+    """La voce italiana segue le labbra: lo scarto si misura rispetto a un unico file con le due cose insieme."""
+    name, engine = player.split("-")
+    driver = drivers(name)
+    right = drift(players.Browser(driver, site, "native"), f"{site.url}/film.mp4")
+    found = drift(players.Browser(driver, site, engine), proxy.link(case)) - right
+    print(f"SINCRONO {case.name} {player}: {found:+.0f} ms (taratura {right:+.0f})")
+    assert -45 < found < 125  # da quando si nota: ITU-R BT.1359

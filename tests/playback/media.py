@@ -1,4 +1,7 @@
-"""Filmati generati con ffmpeg: immagini di prova e, al posto delle voci, un tono per lingua."""
+"""Filmati generati con ffmpeg: immagini di prova e, al posto delle voci, un tono per lingua.
+
+Ogni 4 secondi lo schermo diventa bianco e la voce tace, nello stesso istante: così si misura il sincrono.
+"""
 import os
 import pathlib
 import shutil
@@ -6,6 +9,7 @@ import subprocess
 import threading
 
 SECONDS = 32
+MARK = "between(mod(t\\,4)\\,2\\,2.25)"
 VOICES = {"ita": 1200, "eng": 300, "spa": 700, "kor": 2100}  # Hz, nessuna multipla di un'altra
 
 
@@ -37,21 +41,32 @@ class Media:
 
     def _picture(self) -> pathlib.Path:
         return self._once("picture", lambda out: ffmpeg(
-            "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=24:d={SECONDS}", "-c:v", "libx264", "-preset", "veryfast",
+            "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=24:d={SECONDS},drawbox=color=white:t=fill:enable='{MARK}'", "-c:v", "libx264", "-preset", "veryfast",
             "-pix_fmt", "yuv420p", "-g", 96, "-keyint_min", 96, "-sc_threshold", 0, out / "v.mp4")) / "v.mp4"
 
-    def stream(self, video: str | None = None, voice: str | None = None, codec: str = "aac") -> str:
+    def reference(self) -> pathlib.Path:
+        """Un solo file con immagini e voce italiana: il sincrono giusto, per tarare la misura."""
+        return self._once("reference", lambda out: ffmpeg(
+            "-i", self._picture(), "-f", "lavfi", "-i", f"sine={VOICES['ita']}:r=48000:d={SECONDS},volume=0:enable='{MARK}'",
+            "-map", 0, "-map", 1, "-c:v", "copy", "-c:a", "aac", "-ac", 2, "-movflags", "+faststart", out / "film.mp4")) / "film.mp4"
+
+    def stream(self, video: str | None = None, voice: str | None = None, codec: str = "aac",
+               clock: float = 0.0) -> str:
         """Una playlist con il video (fmp4 o ts), una voce, o tutti e due. Restituisce la cartella."""
-        name = "-".join(filter(None, (video, voice, voice and codec)))
+        name = "-".join(filter(None, (video, voice, voice and codec, clock and f"{clock:g}s")))
 
         def build(out):
             inputs = ["-i", self._picture()] if video else []
-            inputs += ["-f", "lavfi", "-i", f"sine={VOICES[voice]}:r=48000:d={SECONDS}"] if voice else []
+            inputs += ["-f", "lavfi", "-i", f"sine={VOICES[voice]}:r=48000:d={SECONDS},volume=0:enable='{MARK}'"] if voice else []
             maps = [part for index in range(bool(video) + bool(voice)) for part in ("-map", index)]
             audio = ["-c:a", codec, "-b:a", "160k", "-ac", 2] if voice else []
             kind, extra = ("m4s", ["-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4"]) \
                 if video == "fmp4" else ("ts", [])
-            ffmpeg(*inputs, *maps, *(["-c:v", "copy"] if video else []), *audio, "-f", "hls", "-hls_time", 4,
+            # Il video comincia due immagini dopo lo zero (le immagini B): una voce da sola deve fare lo stesso,
+            # altrimenti la fonte sarebbe già fuori sincrono
+            late = ["-output_ts_offset", f"{clock or (0 if video else 2 / 24):.6f}"]
+            ffmpeg(*inputs, *maps, *(["-c:v", "copy"] if video else []), *audio, "-muxdelay", 0, "-muxpreload", 0, *late,
+                   "-f", "hls", "-hls_time", 4,
                    "-hls_playlist_type", "vod", "-hls_list_size", 0, *extra,
                    "-hls_segment_filename", out / f"s%d.{kind}", out / "index.m3u8")
 

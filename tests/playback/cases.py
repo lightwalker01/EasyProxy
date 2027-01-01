@@ -22,6 +22,7 @@ class Case:
     subtitles: tuple = GOOD
     external: tuple = ()                # file di sottotitoli a parte: (lingua, nome, com'è)
     delay: int = 0                      # ritardo di ogni risposta dell'audio italiano, in millisecondi
+    clock: float = 0.0                  # ora segnata dalla prima immagine: spesso i file non partono da zero
     shift: float = 0.0                  # sfasamento dell'italiano, in secondi
     resume: float = 0.0                 # da dove riprende la visione
     ranges: bool = True                 # la fonte video accetta richieste di una parte del file
@@ -50,6 +51,8 @@ CASES = (
     Case("fmp4-resume", included="eng", resume=14),
     Case("fmp4-shifted", included="eng", shift=2.3),
     Case("ts-included", video="ts", included="eng"),
+    Case("ts-clock", video="ts", included="eng", clock=1.4, subtitles=(("en", "English", "ok"),)),
+    Case("ts-clock-separate", video="ts", separate=(("eng", "en", "English"),), tracks=("ita", "en"), clock=1.4, shift=4.0),
     Case("ts-slow-italian", video="ts", included="eng", delay=300),
     Case("ts-separate", video="ts", separate=(("eng", "en", "English"),), delay=300, tracks=("ita", "en")),
     # Dolby

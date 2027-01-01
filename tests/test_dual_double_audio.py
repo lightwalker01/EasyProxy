@@ -5,6 +5,8 @@ import shutil
 import subprocess
 
 import pytest
+
+import config_store
 from tests.test_dual_subtitles import Source, build
 
 from services.dual.audio import AudioStore
@@ -131,6 +133,13 @@ def test_only_the_original_language(monkeypatch, tmp_path, original_lang, names)
     video = STREAM.format(ENGLISH.format(',URI="en.m3u8"') + french.format(',URI="fr.m3u8"'), ',AUDIO="o"')
     original, _, _ = play(monkeypatch, tmp_path, video, init(VIDEO), original_lang=original_lang)
     assert [name for name, _, _ in original] == names
+
+
+def test_separation_turned_off_in_the_panel(monkeypatch, tmp_path):
+    get = config_store.get
+    monkeypatch.setattr(config_store, "get", lambda key, *default: key != "dual_separate_audio" and get(key, *default))
+    assert play(monkeypatch, tmp_path, STREAM.format("", ""), init(VIDEO, AAC)) == (
+        [("Originale", "eng", None)], [PLAIN], "")
 
 
 @pytest.mark.parametrize("line", ['#EXT-X-KEY:METHOD=AES-128,URI="k.key"', "#EXT-X-BYTERANGE:100@0"])

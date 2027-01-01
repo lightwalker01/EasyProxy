@@ -46,8 +46,8 @@ def library(engine: str, folder: pathlib.Path) -> bytes:
 class Site:
     """Serve la pagina di prova: un sito diverso da EasyProxy, come web.stremio.com."""
 
-    def __init__(self, folder: pathlib.Path):
-        files = {"/": (HERE / "page.html").read_bytes()}
+    def __init__(self, folder: pathlib.Path, film: pathlib.Path):
+        files = {"/": (HERE / "page.html").read_bytes(), "/film.mp4": film.read_bytes()}
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -57,7 +57,7 @@ class Site:
                     files[path] = library(name, folder)
                 body = files.get(path)
                 self.send_response(200 if body else 404)
-                self.send_header("Content-Type", "text/javascript" if path.endswith(".js") else "text/html")
+                self.send_header("Content-Type", {"js": "text/javascript", "mp4": "video/mp4"}.get(path.split(".")[-1], "text/html"))
                 self.end_headers()
                 self.wfile.write(body or b"")
 

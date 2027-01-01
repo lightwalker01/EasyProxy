@@ -127,3 +127,22 @@ def test_tracks(master, sources, case):
             # Nascosto non basta: Safari rifiuta i pezzi in cui l'audio è ancora presente
             extra = sum(int(packet["size"]) for packet in packets(source, other))
             assert len(wanted[index]) - len(parts[index]) > extra * 0.9, "l'altra traccia è nascosta, non tolta"
+
+
+@pytest.mark.parametrize("case", parameters("clock"))
+def test_clock(master, case):
+    """La voce italiana e quella originale segnano la stessa ora nello stesso punto del film, e così i sottotitoli."""
+    def first(url: str, kind: str) -> float:
+        header, segments = playlist(url)
+        data = b"".join(map(read, [*header, segments[0]]))
+        result = subprocess.run(["ffprobe", "-v", "error", "-select_streams", kind, "-read_intervals", "%+#1", "-of",
+                                 "csv=p=0", "-show_entries", "packet=pts_time", "-"], input=data, capture_output=True)
+        return float(result.stdout.split(b",")[0])
+
+    _, tracks, video = master.variants[0]
+    begin = first(tracks[1]["URI"], "a") if len(tracks) > 1 else first(video, "v")
+    assert abs(first(tracks[0]["URI"], "a") - begin) < 0.03
+    for item in master.subtitles:
+        text = read(playlist(item["URI"])[1][0]).decode()
+        mark = re.search(r"MPEGTS:(\d+)", text)
+        assert abs(int(mark[1]) / 90000 - begin) < 0.03 if mark else begin < 0.03, item["NAME"]
