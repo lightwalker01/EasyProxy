@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import logging
 import re
 import struct
 import tempfile
@@ -12,6 +13,11 @@ from urllib.parse import urljoin, urlparse
 from .security import valid_public_url
 from .http_client import AssetFetchError, download_asset
 from .routing import RoutingOptions
+
+logger = logging.getLogger("easyproxy.dual.audio")
+
+# Pauses before asking again for a segment: some servers answer 500 now and then.
+RETRY_DELAYS = (0.3, 0.7, 1.5)
 
 _HLS_PATH_TOKEN_RE = re.compile(
     r"^(https?://[^/]+/hls/p/\d{10,13}/[^/]+/)(.*)$",
@@ -285,14 +291,22 @@ class AudioStore:
         destination: Path,
         routing: RoutingOptions | None = None,
     ):
-        return await download_asset(
-            url,
-            headers,
-            destination,
-            routing or self.default_routing,
-            max_redirects=self.MAX_REDIRECTS,
-            max_bytes=self.MAX_SEGMENT_BYTES,
-        )
+        for delay in (*RETRY_DELAYS, None):
+            try:
+                return await download_asset(
+                    url,
+                    headers,
+                    destination,
+                    routing or self.default_routing,
+                    max_redirects=self.MAX_REDIRECTS,
+                    max_bytes=self.MAX_SEGMENT_BYTES,
+                )
+            except AssetFetchError as exc:
+                timed_out = isinstance(exc.__cause__, asyncio.TimeoutError)  # it already took long enough
+                if delay is None or timed_out or (exc.upstream_status or 500) < 500 and exc.upstream_status != 429:
+                    raise
+                logger.warning("audio from %s asked again: %s", urlparse(url).hostname, exc)
+            await asyncio.sleep(delay)
 
     @staticmethod
     def _rewrite_expired_url(url: str, fresh_master_url: str) -> str:
@@ -540,17 +554,45 @@ class AudioStore:
                     return sample_rate, channels, encoder
         return 48000, 2, cls._ENCODERS[b"mp4a"]
 
+    async def init_bytes(self, hid: str, offset: float, rate: float) -> bytes:
+        """Header of the track: from its first segment, or from the next ones when that one does not open."""
+        timeline = self.timeline(self.metadata(hid), offset, rate)
+        if not timeline:
+            raise ValueError("empty audio timeline")
+        known = self._track(hid).setdefault("init_data", {})
+        if (offset, rate) not in known:
+            for item in timeline[:3]:
+                try:
+                    known[offset, rate], _ = await self.fragment_bytes(hid, item["idx"], offset, rate)
+                    break
+                except (AssetFetchError, RuntimeError) as exc:
+                    failure = exc
+            else:
+                raise failure
+        return known[offset, rate]
+
+    async def fragment_or_silence(self, hid: str, index: int, offset: float, rate: float) -> bytes:
+        """A segment of the track. One that does not open becomes silence: without it players stop the
+        film, or go on without this voice until the end."""
+        try:
+            return (await self.fragment_bytes(hid, index, offset, rate))[1]
+        except (AssetFetchError, RuntimeError, asyncio.TimeoutError) as exc:
+            item = next(entry for entry in self.timeline(self.metadata(hid), offset, rate) if entry["idx"] == index)
+            silence = bytearray(await self.gap_fragment(hid, offset, rate, item["duration"]))
+            host = urlparse(self.metadata(hid)["segs"][index]).hostname
+            logger.warning("audio part %d from %s replaced by silence: %s", index, host, exc or type(exc).__name__)
+        sample_rate, _, _ = self._audio_format(await self.init_bytes(hid, offset, rate))
+        self._patch_time(silence, sample_rate, item["start"])
+        return bytes(silence)
+
     async def gap_fragment(self, hid: str, offset: float, rate: float, duration: float) -> bytes:
-        """Silent fragment covering [0, duration) before the first shifted segment.
+        """Silent fragment covering [0, duration), for instance before the first shifted segment.
 
         Strict HLS players (AVPlayer) stall when the audio rendition's first
         media timestamp sits far after its playlist position; a leading
         silent segment keeps playlist and media timelines aligned.
         """
-        timeline = self.timeline(self.metadata(hid), offset, rate)
-        if not timeline:
-            raise ValueError("empty audio timeline")
-        init_data, _ = await self.fragment_bytes(hid, timeline[0]["idx"], offset, rate)
+        init_data = await self.init_bytes(hid, offset, rate)
         sample_rate, channels, encoder = self._audio_format(init_data)
         key = (encoder[0], sample_rate, channels, int(round(duration * 1000)))
         cached = self._gap_cache.get(key)

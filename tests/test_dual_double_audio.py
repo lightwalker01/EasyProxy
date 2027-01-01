@@ -9,7 +9,9 @@ import pytest
 import config_store
 from tests.test_dual_subtitles import Source, build
 
+from services.dual import audio
 from services.dual.audio import AudioStore
+from services.dual.http_client import AssetFetchError
 from services.dual.languages import language_code, rendition_language
 from services.dual.tracks import SplitError, Track, mp4_tracks
 from utils.hls_master import attributes
@@ -160,29 +162,51 @@ def test_every_audio_format_can_be_shifted(monkeypatch, tmp_path, codec, entry):
     source = tmp_path / "voce.ts"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=1000:r=48000:d=2", "-ac", "2",
                     "-c:a", codec, str(source)], check=True)
-    store = AudioStore(str(tmp_path / "store"))
+    store, hid = AudioStore(str(tmp_path / "store")), "a" * 16
 
-    async def download(_hid, _metadata, target, index=None):
+    async def download(url, _headers, target, *_, **__):
+        if url.endswith("rotto"):
+            raise AssetFetchError("upstream HTTP 500", upstream_status=500)
         target.write_bytes(source.read_bytes())
 
-    metadata = {"durs": [2.0], "iv": "", "init": ""}
-    monkeypatch.setattr(store, "_download_with_refresh", download)
-    monkeypatch.setattr(store, "metadata", lambda _hid: metadata)
-    monkeypatch.setattr(store, "timeline", lambda *_: [{"idx": 0, "trim": 0.0, "start": 1.5, "duration": 2.0}])
+    monkeypatch.setattr(audio, "download_asset", download)
+    monkeypatch.setattr(audio, "RETRY_DELAYS", (0,))
+    store._remember(hid, {"segs": ["https://x/buono", "https://x/rotto"], "durs": [2.0, 2.0], "starts": [0.0, 2.0],
+                          "iv": "", "init": ""}, b"")
 
     async def main():
-        shared = {"metadata": metadata, "key": b""}
-        header, fragment = await store._convert("a" * 8, 0, 1.5, 1.0, shared)
+        return (await store.init_bytes(hid, 1.5, 1.0) + await store.gap_fragment(hid, 1.5, 1.0, 1.5)
+                + await store.fragment_or_silence(hid, 0, 1.5, 1.0) + await store.fragment_or_silence(hid, 1, 1.5, 1.0))
 
-        async def ready(*_):
-            return header, fragment
-
-        monkeypatch.setattr(store, "fragment_bytes", ready)
-        return header, await store.gap_fragment("a" * 8, 1.5, 1.0, 1.5) + fragment
-
-    header, media = asyncio.run(main())
-    assert entry in header
+    media = asyncio.run(main())
+    assert entry in media
     whole = tmp_path / "tutto.mp4"
-    whole.write_bytes(header + media)
+    whole.write_bytes(media)
     check = subprocess.run(["ffmpeg", "-v", "error", "-i", str(whole), "-f", "null", "-"], capture_output=True, text=True)
     assert check.returncode == 0 and not check.stderr
+    times = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(whole)],
+                           capture_output=True, text=True, check=True).stdout.split()
+    assert 5.3 < float(times[-1].strip(",")) < 5.6  # the silence sits where the voice was
+
+
+@pytest.mark.parametrize("answers, tries, opens", [
+    ([500, None], 2, True), ([None, None], 1, True), ([429, 503, None], 3, True),
+    ([500] * 9, 3, False), ([404] * 9, 1, False)])
+def test_voice_is_asked_again_when_the_server_fails(monkeypatch, tmp_path, answers, tries, opens):
+    asked = []
+
+    async def download(*_, **__):
+        asked.append(answers[len(asked)])
+        if asked[-1]:
+            raise AssetFetchError("no", upstream_status=asked[-1])
+        return 1
+
+    monkeypatch.setattr(audio, "download_asset", download)
+    monkeypatch.setattr(audio, "RETRY_DELAYS", (0, 0))
+    request = AudioStore(str(tmp_path))._download("https://x/a", {}, tmp_path / "a")
+    if opens:
+        assert asyncio.run(request) == 1
+    else:
+        with pytest.raises(AssetFetchError):
+            asyncio.run(request)
+    assert len(asked) == tries

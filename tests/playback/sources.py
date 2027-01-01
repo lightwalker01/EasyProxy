@@ -25,6 +25,7 @@ class Sources:
 
     def __init__(self, media: Media):
         self.media, self.cases = media, {case.name: case for case in CASES}
+        self.asked: set[str] = set()
         sources = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -105,6 +106,15 @@ class Sources:
         return 200, (f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{SECONDS}\n#EXT-X-PLAYLIST-TYPE:VOD\n"
                      f"{segment}#EXT-X-ENDLIST\n").encode(), "m3u8"
 
+    def fault(self, case: Case, path: str) -> bool:
+        """flaky: un pezzo su due risponde 500 alla prima richiesta. broken: il terzo pezzo risponde sempre 500."""
+        number = re.search(r"/s(\d+)\.", path)
+        if not case.fault or not number:
+            return False
+        first = path not in self.asked
+        self.asked.add(path)
+        return int(number[1]) == 2 if case.fault == "broken" else first and int(number[1]) % 2 == 0
+
     def answer(self, path: str) -> tuple:
         name, _, rest = path.lstrip("/").partition("/")
         case = self.cases.get(name)
@@ -121,6 +131,8 @@ class Sources:
             return 404, b"", "html"
         if rest.startswith("ita-"):
             time.sleep(case.delay / 1000)
+            if self.fault(case, path):
+                return 500, b"Internal Server Error", "html"
         return 200, (self.media.root / rest).read_bytes(), rest.rsplit(".", 1)[1]
 
     def link(self, case: Case) -> dict:

@@ -193,12 +193,12 @@ def run(command: list[str], sound: pathlib.Path, limit: float) -> list:
     return tones(sound)
 
 
-def vlc(url: str) -> list:
-    """Voci con cui parte VLC. La scelta di un'altra traccia da riga di comando lo blocca: si prova a mano."""
+def vlc(url: str, seconds: int = 5) -> list:
+    """Voci dei primi secondi in VLC. La scelta di un'altra traccia da riga di comando lo blocca: si prova a mano."""
     with tempfile.TemporaryDirectory() as folder:
         sound = pathlib.Path(folder) / "vlc.wav"
         output = f"#transcode{{acodec=s16l,channels=2,samplerate=48000}}:std{{access=file,mux=wav,dst={sound}}}"
-        return run(["cvlc", "--intf", "dummy", "--play-and-exit", "--run-time=5", "--no-spu", "--no-sout-video",
+        return run(["cvlc", "--intf", "dummy", "--play-and-exit", f"--run-time={seconds}", "--no-spu", "--no-sout-video",
                     "--no-sout-all", "--sout", output, url], sound, 40)
 
 

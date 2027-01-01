@@ -146,7 +146,12 @@ def watch(browser, url: str, case, dolby: bool):
 def test_plays(case, player, proxy, request):
     """Parte in italiano; si sceglie l'originale, si salta, si torna all'italiano."""
     if player in PROGRAMS:
-        assert {names for _, names in PROGRAMS[player](proxy.link(case)) if names} == {"ita"}
+        if player == "vlc" and case.fault:  # il pezzo guasto va da 8 a 12 secondi: dopo, la voce deve tornare
+            heard = players.vlc(proxy.link(case), 18)
+            assert {names for at, names in heard if at > 13 and names} == {"ita"}
+        else:
+            heard = PROGRAMS[player](proxy.link(case))
+        assert {names for _, names in heard if names} == {"ita"}
         if player == "mpv" and case.original:
             heard = {names for _, names in players.mpv(proxy.link(case), 1) if names}
             assert heard == {case.original}

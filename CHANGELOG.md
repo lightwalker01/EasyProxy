@@ -15,6 +15,7 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 ### Correzioni
 - La voce italiana era in anticipo sulle immagini di 60-80 millesimi di secondo, e di più con i video il cui orologio non parte da zero. Ora segue il video.
 - Un sottotitolo che non si apre non impedisce più al film di partire.
+- Se il server della voce italiana dà errore su un pezzo, si riprova tre volte. Se non basta, quel pezzo diventa silenzio e il film continua: prima si fermava, o la voce spariva fino alla fine. Il log dice quale server ha sbagliato.
 - L'audio scelto può essere anche in Dolby: prima falliva sempre.
 - Le lingue si riconoscono per intero: "French" non passa più per inglese, né "British English" per italiano.
 
