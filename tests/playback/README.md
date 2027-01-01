@@ -180,15 +180,15 @@ Prove di riproduzione superate (partenza, cambio traccia, salti).
 
 | Player | `beta.32` | Dopo | Note |
 | --- | --- | --- | --- |
-| Stremio Web: Chrome, hls.js 1.5.4 | 15 su 26 | **28 su 28** | Originale Dolby non selezionabile |
-| Stremio Web: Safari, hls.js 1.5.4 | *Inception* non parte | **28 su 28** | In 7 è servito pausa e play all'avvio |
-| Safari, lettore interno | non misurato per intero | **29 su 29** | Con il dispositivo in italiano |
-| Chrome, hls.js 1.7.5 | 17 su 26 | **28 su 28** | Originale Dolby non selezionabile |
-| Chrome, lettore interno | 16 su 26 | **28 su 28** | Non offre la scelta della traccia |
-| VLC | 26 su 27 | **29 su 29** | Solo la partenza |
-| mpv | 23 su 27 | **29 su 29** | |
+| Stremio Web: Chrome, hls.js 1.5.4 | 15 su 26 | **29 su 29** | Originale Dolby non selezionabile |
+| Stremio Web: Safari, hls.js 1.5.4 | *Inception* non parte | **29 su 29** | In 7 è servito pausa e play all'avvio |
+| Safari, lettore interno | non misurato per intero | **30 su 30** | Con il dispositivo in italiano |
+| Chrome, hls.js 1.7.5 | 17 su 26 | **29 su 29** | Originale Dolby non selezionabile |
+| Chrome, lettore interno | 16 su 26 | **29 su 29** | Non offre la scelta della traccia |
+| VLC | 26 su 27 | **30 su 30** | Solo la partenza |
+| mpv | 23 su 27 | **30 su 30** | |
 | NuvioTV | - | da provare a mano | |
 
-"Dopo" comprende i due casi del server che dà errore, aggiunti dopo le misure della `beta.32`.
+"Dopo" comprende i tre casi del server che dà errore, aggiunti dopo le misure della `beta.32`.
 
-Playlist (`test_playlist.py`): 145 prove su 145; nella `beta.32` ne fallivano 39, senza contare quelle degli orologi. Sincrono: 21 prove su 21, fra −18 e +51 ms.
+Playlist (`test_playlist.py`): 153 prove su 153; nella `beta.32` ne fallivano 39, senza contare quelle degli orologi. Sincrono: 21 prove su 21, fra −18 e +51 ms.
