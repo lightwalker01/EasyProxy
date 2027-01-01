@@ -101,9 +101,9 @@ La causa è un difetto di Safari, noto a hls.js ([segnalazione 8177](https://git
 | Con `EXT-X-START` poco dopo l'inizio | 37 su 48 |
 | Inizio spostato a 0,01-0,06 s, in tre modi | 29 su 78 |
 
-| Su 11 avvii bloccati | Riparte |
+| Su 17 avvii bloccati | Riparte |
 | --- | --- |
-| Pausa e play | 3 su 3 |
+| Pausa e play | 9 su 9 |
 | Scorrere indietro | 5 su 5 |
 | Scorrere avanti | 3 su 4 |
 
@@ -150,4 +150,13 @@ Prove di riproduzione superate (partenza, cambio traccia, salti).
 
 | Player | `beta.32` | Dopo | Note |
 | --- | --- | --- | --- |
-@PROSPETTO@
+| Stremio Web: Chrome, hls.js 1.5.4 | 15 su 26 | **26 su 26** | Originale Dolby non selezionabile |
+| Stremio Web: Safari, hls.js 1.5.4 | *Inception* non parte | **26 su 26** | In 6 è servito pausa e play all'avvio |
+| Safari, lettore interno | non misurato per intero | **27 su 27** | Con il dispositivo in italiano |
+| Chrome, hls.js 1.7.5 | 17 su 26 | **26 su 26** | Originale Dolby non selezionabile |
+| Chrome, lettore interno | 16 su 26 | **26 su 26** | Non offre la scelta della traccia |
+| VLC | 26 su 27 | **27 su 27** | Solo la partenza |
+| mpv | 23 su 27 | **27 su 27** | |
+| NuvioTV | - | da provare a mano | |
+
+Playlist (`test_playlist.py`): 135 prove su 135; nella `beta.32` ne fallivano 39, senza contare quelle degli orologi. Sincrono: 21 prove su 21, fra −18 e +51 ms.
