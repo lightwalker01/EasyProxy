@@ -6,11 +6,11 @@
 <script>
 const v = document.getElementById('v'), query = new URLSearchParams(location.search);
 const errors = [], heard = [], voices = JSON.parse(query.get('voices'));
-let hls; const notes = [];
+let hls;
 
 // Ogni 50 ms: quale tono si sente. [istante, voci]
 function listen() {
-  const context = window.sound = new AudioContext(), analyser = context.createAnalyser();
+  const context = new AudioContext(), analyser = context.createAnalyser();
   analyser.fftSize = 4096; analyser.smoothingTimeConstant = 0;
   context.createMediaElementSource(v).connect(analyser); analyser.connect(context.destination);
   const data = new Float32Array(analyser.frequencyBinCount);
@@ -60,10 +60,9 @@ const STREMIO = {
 document.getElementById('go').onclick = () => {
   const url = query.get('url'), resume = +query.get('resume');
   v.onerror = () => errors.push(`video: ${v.error.message || v.error.code}`);
-  if (query.get('sound') !== 'no') listen();
+  if (query.get('listen')) listen();
   if (window.Hls) {
-    hls = new Hls({ ...(query.get('engine') === 'stremio' ? STREMIO : {}), startPosition: resume || -1,
-      debug: Object.fromEntries(['trace', 'debug', 'log', 'info', 'warn', 'error'].map((kind) => [kind, (...text) => notes.push(`${(performance.now() / 1000).toFixed(2)} @${v.currentTime.toFixed(3)} ${text.join(' ')}`)])) });
+    hls = new Hls({ ...(query.get('engine') === 'stremio' ? STREMIO : {}), startPosition: resume || -1 });
     hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) errors.push(`${data.details}: ${data.error?.message ?? ''}`); });
     hls.on(Hls.Events.MANIFEST_LOADING, () => { hls.subtitleTrack = -1; });
     hls.loadSource(url); hls.attachMedia(v);
@@ -76,10 +75,7 @@ document.getElementById('go').onclick = () => {
 
 const list = () => (hls ? hls.audioTracks : [...(v.audioTracks ?? [])]);
 window.bench = {
-  notes: () => notes,
-  state: () => ({ errors, heard, white, silent, now: Date.now() / 1000, time: v.currentTime,
-    detail: `${v.paused ? "fermo" : "in corso"}, pronto ${v.readyState}${v.seeking ? ", salto" : ""}, scorta ${[...Array(v.buffered.length).keys()].map((n) => `${v.buffered.start(n).toFixed(3)}-${v.buffered.end(n).toFixed(1)}`)}, audio ${window.sound?.state} ${window.sound?.currentTime.toFixed(1)}`,
-    width: v.videoWidth, paused: v.paused,
+  state: () => ({ errors, heard, white, silent, now: Date.now() / 1000, time: v.currentTime, width: v.videoWidth, paused: v.paused,
     tracks: list().map((track) => hls ? track.name : track.label),
     chosen: hls ? hls.audioTrack : list().findIndex((track) => track.enabled) }),
   choose(index) {

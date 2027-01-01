@@ -29,21 +29,4 @@ if __name__ == "__main__":
         return {**await resolve(self, spec, *arguments, **options), "subtitles": spec.get("subtitles") or []}
 
     HLSProxyDualMixin._resolve_dual_spec = with_subtitles
-    master, mode = HLSProxyDualMixin._dual_master, os.environ.get("SONDA_MASTER", "")
-
-    def changed(result):
-        import re
-        lines = master(result).split("\n")
-        for n, line in enumerate(lines):
-            if "TYPE=AUDIO" in line and "DEFAULT=NO" in line:
-                if mode == "auto":
-                    lines[n] = line.replace("AUTOSELECT=NO", "AUTOSELECT=YES")
-                if mode == "senza-lingua":
-                    lines[n] = re.sub(',LANGUAGE="[^"]*"', "", line)
-        if mode.startswith("start"):
-            lines.insert(2, f"#EXT-X-START:TIME-OFFSET={mode[5:]}")
-        return "\n".join(lines)
-
-    if mode:
-        HLSProxyDualMixin._dual_master = staticmethod(changed)
     web.run_app(app.create_app(), host="127.0.0.1", port=int(os.environ["PORT"]), print=None)

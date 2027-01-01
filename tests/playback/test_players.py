@@ -96,32 +96,38 @@ class Listener:
         return ", ".join(f"{names or 'silenzio'} {end - start:.1f}s" for names, start, end in parts)
 
 
-def watch(browser, url: str, case):
-    """Safari: si guarda che il film avanzi e quale traccia è attiva. Se la pagina riesce a sentire, conta anche la voce."""
-    def advances(chosen: int, voice: str, beyond: float, patience: float = 20):
+class Watcher:
+    """Safari: la pagina non riesce a sentire, quindi si guarda che il film avanzi e quale traccia è attiva."""
+
+    def __init__(self, browser):
+        self.browser = browser
+
+    def advances(self, name: str | None, beyond: float, patience: float = 20) -> dict:
+        """Entro `patience` secondi il film supera `beyond` con la traccia `name` (None: una qualsiasi)."""
         limit = time.time() + patience
         while True:
-            state = browser.state()
-            brief = f"a {state['time']:.1f} s, traccia {state['chosen']} di {state['tracks']}, {Listener.story(state['heard'])}, {state['detail']}"
+            state = self.browser.state()
+            active = state["tracks"][state["chosen"]] if 0 <= state["chosen"] < len(state["tracks"]) else None
             assert not state["errors"], state["errors"]
-            if state["time"] > beyond and state["width"] and state["chosen"] == chosen:
-                recent = {names for at, names in state["heard"] if names and at > state["now"] - 1}
-                assert recent <= {voice}, brief
-                print("SAFARI", case.name, browser.engine, brief)
+            if state["time"] > beyond and state["width"] and name in (None, active):
                 return state
-            assert time.time() < limit, brief
+            assert time.time() < limit, f"a {state['time']:.1f} s, attiva {active} di {state['tracks']}"
             time.sleep(0.25)
 
-    browser.open(url, case.resume)
+
+def watch(browser, url: str, case, dolby: bool):
+    watcher = Watcher(browser)
     try:
-        state = advances(0, "ita", case.resume + 3, 60)  # il primo avvio su un Mac virtuale è lento
-        assert len(state["tracks"]) == len(case.tracks), state["tracks"]
-        last, voice = (1, case.original) if len(state["tracks"]) > 1 else (0, "ita")
-        if last:
-            browser.choose(last)
-            advances(last, voice, state["time"] + 2)
+        browser.open(url, case.resume)
+        state = watcher.advances("Italian", case.resume + 3, 60)  # il primo avvio su un Mac virtuale è lento
+        others = [name for name in state["tracks"] if name != "Italian"]
+        readable = dolby or ":" not in (case.included or "")
+        assert len(others) == (len(case.tracks) - 1 if readable else 0), state["tracks"]
+        if others:
+            browser.choose(state["tracks"].index(others[0]))
+            watcher.advances(others[0], state["time"] + 2)
         browser.seek(20 if not case.resume else 4)
-        advances(last, voice, 22 if not case.resume else 6)
+        watcher.advances(others[0] if others else "Italian", 22 if not case.resume else 6)
     finally:
         browser.close()
 
@@ -138,7 +144,7 @@ def test_plays(case, player, proxy, request):
     name, engine = player.split("-")
     if name == "safari":
         return watch(players.Browser(request.getfixturevalue("drivers")(name), request.getfixturevalue("site"), engine),
-                     proxy.link(case), case)
+                     proxy.link(case), case, player in DOLBY)
     browser = players.Browser(request.getfixturevalue("drivers")(name), request.getfixturevalue("site"), engine)
     listener = Listener(browser)
     try:
@@ -160,6 +166,18 @@ def test_plays(case, player, proxy, request):
         browser.close()
 
 
+@pytest.mark.parametrize("name", ["inception", "fmp4-silent"])
+@pytest.mark.parametrize("player", [player for player in CHOSEN if player.startswith("safari")])
+def test_starts(name, player, proxy, site, drivers):
+    """Il film parte sempre, non solo qualche volta. Un avvio su quattro restava fermo sulla prima immagine."""
+    browser = players.Browser(drivers("safari"), site, player.split("-")[1])
+    case = next(case for case in CASES if case.name == name)
+    for turn in range(12):
+        browser.open(proxy.link(case))
+        Watcher(browser).advances(None, 2, 60 if not turn else 12)
+    browser.close()
+
+
 def drift(browser, url: str) -> float:
     """Di quanti millisecondi la voce è in ritardo sulle immagini; negativo se è in anticipo."""
     browser.open(url)
@@ -175,7 +193,7 @@ def drift(browser, url: str) -> float:
     raise AssertionError(f"sincrono non misurabile: {state['white']} {state['silent']}")
 
 
-@pytest.mark.parametrize("case, player", [item for item in cases("sync") if item.values[1] not in PROGRAMS
+@pytest.mark.parametrize("case, player", [item for item in cases("sync") if item.values[1].startswith("chrome")
                                           and item.values[0].name in SYNC])
 def test_sync(case, player, proxy, site, drivers):
     """La voce italiana segue le labbra: lo scarto si misura rispetto a un unico file con le due cose insieme."""
