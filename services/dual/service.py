@@ -23,7 +23,6 @@ from .routing import as_payload, from_values
 from .security import SessionManager, request_token, resolves_publicly
 from .subtitles import SubtitleStore
 from .sync import SyncEngine
-from . import prefetch as prefetch_cache
 import config as _config_mod
 from config import check_password
 
@@ -451,7 +450,7 @@ async def subtitle_playlist(request: web.Request) -> web.Response:
     try:
         metadata = subtitles.metadata(sid)
         if metadata.get("external"):
-            metadata = await subtitles.ensure_loaded(sid)
+            metadata = await subtitles.loaded_or_empty(sid)
         offset, rate = offset_ms / 1000.0, rate_nano / 1_000_000_000
         timeline = subtitles.timeline(metadata, offset, rate)
         if not timeline:
@@ -579,7 +578,6 @@ async def _cleanup_loop(app: web.Application) -> None:
             sessions.cleanup()
             audio.cleanup_idle()
             subtitles.cleanup_idle()
-            prefetch_cache.evict()
     except asyncio.CancelledError:
         raise
 
@@ -651,7 +649,6 @@ def memory_stats() -> dict:
         "subtitle_tracks": len(getattr(subtitles, "_tracks", {})) if subtitles is not None else 0,
         "audio_cache": "memory_only",
         "offset_cache": "mongodb_shared",
-        "prefetch": prefetch_cache.stats(),
     }
 
 

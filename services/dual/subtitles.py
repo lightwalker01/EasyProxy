@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import logging
 import re
 import struct
 import tempfile
@@ -26,6 +27,10 @@ from .routing import RoutingOptions
 from .security import valid_public_url
 
 
+logger = logging.getLogger("easyproxy.dual.subtitles")
+
+# In place of a file that does not open: Safari gives up the film for a single broken subtitle
+EMPTY = "WEBVTT\n\n"
 MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
 MAX_SEGMENT_BYTES = 8 * 1024 * 1024
 MPEGTS_TIMESCALE = 90000
@@ -348,6 +353,14 @@ class SubtitleStore:
                 metadata["duration"] = duration
         return metadata
 
+    async def loaded_or_empty(self, sid: str) -> dict:
+        """As `ensure_loaded`, but a file that does not open becomes a subtitle without lines."""
+        try:
+            return await self.ensure_loaded(sid)
+        except (AssetFetchError, asyncio.TimeoutError, ValueError) as exc:
+            logger.warning("subtitle '%s' left empty: %s", self.metadata(sid)["name"], exc)
+            return {**self.metadata(sid), "vtt": EMPTY, "duration": 1.0}
+
     async def _fetch(self, metadata: dict, url: str) -> bytes:
         with tempfile.TemporaryDirectory(prefix="dual-sub-") as directory:
             destination = Path(directory) / "asset"
@@ -417,7 +430,7 @@ class SubtitleStore:
             if index != 0:
                 raise ValueError("subtitle segment outside timeline")
             return (
-                str((await self.ensure_loaded(sid))["vtt"]).encode("utf-8"),
+                str((await self.loaded_or_empty(sid))["vtt"]).encode("utf-8"),
                 "text/vtt; charset=utf-8",
             )
         entry = next(
@@ -426,7 +439,13 @@ class SubtitleStore:
         )
         if entry is None:
             raise ValueError("subtitle segment outside timeline")
-        data = await self._fetch(metadata, metadata["segs"][index])
+        try:
+            data = await self._fetch(metadata, metadata["segs"][index])
+        except (AssetFetchError, asyncio.TimeoutError) as exc:
+            if metadata.get("init"):
+                raise
+            logger.warning("subtitle '%s', part %d left empty: %s", metadata["name"], index, exc)
+            return EMPTY.encode(), "text/vtt; charset=utf-8"
         if track["key"]:
             data = self._decrypt(track, index, data)
         text = as_webvtt(data)

@@ -1,4 +1,4 @@
-"""DUAL: italiano predefinito, originale selezionabile, video mai modificato, formati dichiarati per quello che sono."""
+"""DUAL: italiano predefinito, lingua originale selezionabile, audio incluso nel video offerto a parte."""
 import asyncio
 import re
 import shutil
@@ -8,7 +8,8 @@ import pytest
 from tests.test_dual_subtitles import Source, build
 
 from services.dual.audio import AudioStore
-from services.dual.video import audio_tracks
+from services.dual.languages import language_code, rendition_language
+from services.dual.tracks import SplitError, Track, mp4_tracks
 from utils.hls_master import attributes
 
 STREAM = "#EXTM3U\n{}#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1920x1080{}\nv.m3u8\n"
@@ -21,11 +22,11 @@ def box(kind, *parts):
     return (len(body) + 8).to_bytes(4, "big") + kind + body
 
 
-def track(handler, codec, language="und", version=0):
+def track(handler, codec, language="und", version=0, number=2):
     packed = sum((ord(char) - 96) << shift for char, shift in zip(language, (10, 5, 0)))
     mdhd = bytes([version]) + bytes(31 if version else 19) + packed.to_bytes(2, "big") + bytes(2)
     stsd = bytes(7) + b"\1" + box(codec, bytes(28))
-    return box(b"trak", box(b"tkhd", bytes(84)), box(
+    return box(b"trak", box(b"tkhd", bytes(12) + number.to_bytes(4, "big") + bytes(68)), box(
         b"mdia", box(b"mdhd", mdhd), box(b"hdlr", bytes(8) + handler + bytes(12)),
         box(b"minf", box(b"stbl", box(b"stsd", stsd)))))
 
@@ -34,14 +35,27 @@ def init(*tracks):
     return box(b"ftyp", b"iso5") + box(b"moov", box(b"mvhd", bytes(100)), *tracks)
 
 
-VIDEO = track(b"vide", b"avc1")
+VIDEO = track(b"vide", b"avc1", number=1)
 
 
 def test_tracks_of_an_fmp4_video():
-    assert audio_tracks(init(VIDEO)) == []
-    assert audio_tracks(init(VIDEO, track(b"soun", b"mp4a", "eng"))) == [("mp4a.40.2", "eng")]
-    assert audio_tracks(init(track(b"soun", b"ec-3", "fra", version=1), VIDEO, track(b"soun", b"ac-3"))) == [
-        ("ec-3", "fra"), ("ac-3", "")]
+    picture = Track("video", "1", "avc1", "")
+    assert mp4_tracks(init(VIDEO)) == [picture]
+    assert mp4_tracks(init(VIDEO, track(b"soun", b"mp4a", "eng"))) == [picture, Track("audio", "2", "mp4a.40.2", "eng")]
+    assert mp4_tracks(init(track(b"soun", b"ec-3", "fra", version=1), VIDEO, track(b"soun", b"ac-3", number=3))) == [
+        Track("audio", "2", "ec-3", "fra"), picture, Track("audio", "3", "ac-3", "")]
+    with pytest.raises(SplitError):
+        mp4_tracks(init(track(b"vide", b"encv")))
+
+
+@pytest.mark.parametrize("language, name, code", [
+    ("ita", "", "it"), ("it-IT", "", "it"), ("Spanish", "", "es"), ("chi", "", "zh"), ("fil", "", "tl"), ("xx", "", "xx"),
+    ("", "British English", "en"), ("", "Japanese", "ja"), ("fr", "French", "fr"), ("und", "Italian 5.1 (DD+)", "it"),
+    ("Unknown", "Unknown", ""), ("", "Traccia 1", ""),
+])
+def test_language_of_a_track(language, name, code):
+    assert rendition_language(language, name) == code
+    assert language_code(code) == code
 
 
 class Film(Source):
@@ -62,41 +76,73 @@ class Film(Source):
         return body
 
 
-def play(monkeypatch, tmp_path, video, header=None):
-    text = build(monkeypatch, tmp_path, Film(video, header))["m3u8"]
-    assert "dual_video_track" not in text, "il video arriva com'è"
-    audio = [attributes(line) for line in text.splitlines() if "TYPE=AUDIO" in line]
+def play(monkeypatch, tmp_path, video, header=None, **extra):
+    """(nome, lingua, parte del video) di ogni audio originale, formati di ogni variante, parte del video per le immagini."""
+    text = build(monkeypatch, tmp_path, Film(video, header), **extra)["m3u8"]
+    lines = text.splitlines()
+    variants = [(attributes(line), url) for line, url in zip(lines, lines[1:]) if "STREAM-INF" in line]
+    audio = [attributes(line) for line in lines if "TYPE=AUDIO" in line]
+    audio = [item for item in audio if item["GROUP-ID"] == variants[0][0]["AUDIO"]]
     assert [item["DEFAULT"] for item in audio] == ["YES"] + ["NO"] * (len(audio) - 1)
     assert audio[0]["LANGUAGE"] == "ita" and len({item["NAME"] for item in audio}) == len(audio)
-    codecs = re.search(r'CODECS="([^"]+)"', text)[1]
-    return [(item["NAME"], item.get("LANGUAGE"), "URI" in item) for item in audio[1:]], codecs
+
+    def part(url):
+        return (re.search(r"dual_track=(\w+)", url) or ["", ""])[1]
+
+    return ([(item["NAME"], item.get("LANGUAGE"), part(item["URI"]) if "URI" in item else None) for item in audio[1:]],
+            [attributes["CODECS"] for attributes, _ in variants], part(variants[0][1]))
 
 
 AAC, AC3, EC3 = (track(b"soun", codec, "eng") for codec in (b"mp4a", b"ac-3", b"ec-3"))
-INSIDE = ("Originale", "eng", False)
+INSIDE = ("Originale", "eng", "2")
+PLAIN = "avc1.640028,mp4a.40.2"
 
 
-@pytest.mark.parametrize("header, original, codecs", [
-    (init(VIDEO, AAC), [INSIDE], "avc1.640028,mp4a.40.2"),
-    (init(VIDEO, AC3), [INSIDE], "avc1.640028,mp4a.40.2,ac-3"),
-    (init(VIDEO, EC3), [INSIDE], "avc1.640028,mp4a.40.2,ec-3"),
-    (init(VIDEO), [], "avc1.640028,mp4a.40.2"),
-    (b"rotto", [("Originale", None, False)], "avc1.640028,mp4a.40.2"),
-    (None, [("Originale", None, False)], "avc1.640028,mp4a.40.2"),  # MPEG-TS
+@pytest.mark.parametrize("header, expected", [
+    (init(VIDEO, AAC), ([INSIDE], [PLAIN], "1")),
+    (init(VIDEO, AC3), ([INSIDE], [f"{PLAIN},ac-3", PLAIN], "1")),
+    (init(VIDEO, EC3), ([INSIDE], [f"{PLAIN},ec-3", PLAIN], "1")),
+    (init(VIDEO), ([], [PLAIN], "")),
+    (b"rotto", ([("Originale", None, None)], [PLAIN], "")),  # non si legge: il video resta com'è
 ])
-def test_audio_inside_the_video(monkeypatch, tmp_path, header, original, codecs):
-    assert play(monkeypatch, tmp_path, STREAM.format("", ""), header) == (original, codecs)
+def test_audio_inside_the_video(monkeypatch, tmp_path, header, expected):
+    assert play(monkeypatch, tmp_path, STREAM.format("", ""), header) == expected
+
+
+DECLARED = ("hvc1.2.4.L153.B0,mp4a.40.2,ec-3", "hvc1.2.4.L153.B0,mp4a.40.2")
 
 
 @pytest.mark.parametrize("media, original", [
-    (ENGLISH.format(',URI="en.m3u8"') + ITALIAN, [("English", "en", True)]),
+    (ENGLISH.format(',URI="en.m3u8"') + ITALIAN, [("English", "en", "")]),
     (ENGLISH.format(',URI="en.m3u8"') + ENGLISH.format(',URI="en2.m3u8"'), [
-        ("English", "en", True), ("English 2", "en", True)]),
-    (ENGLISH.format(""), [("English", "en", False)]),
+        ("English", "en", ""), ("English 2", "en", "")]),
+    (ENGLISH.format(""), [("English", "en", "2")]),
 ])
 def test_audio_declared_by_the_video_source(monkeypatch, tmp_path, media, original):
     video = STREAM.format(media, ',CODECS="hvc1.2.4.L153.B0,ec-3",AUDIO="o"')
-    assert play(monkeypatch, tmp_path, video) == (original, "hvc1.2.4.L153.B0,mp4a.40.2,ec-3")
+    assert play(monkeypatch, tmp_path, video, init(VIDEO, EC3)) == (original, list(DECLARED), "1")
+
+
+@pytest.mark.parametrize("original_lang, names", [
+    ("", ["English", "French"]), ("fr", ["French"]), ("ja", ["English", "French"]), ("it", []),
+])
+def test_only_the_original_language(monkeypatch, tmp_path, original_lang, names):
+    french = ENGLISH.replace('"en"', '"fr"').replace("English", "French")
+    video = STREAM.format(ENGLISH.format(',URI="en.m3u8"') + french.format(',URI="fr.m3u8"'), ',AUDIO="o"')
+    original, _, _ = play(monkeypatch, tmp_path, video, init(VIDEO), original_lang=original_lang)
+    assert [name for name, _, _ in original] == names
+
+
+@pytest.mark.parametrize("line", ['#EXT-X-KEY:METHOD=AES-128,URI="k.key"', "#EXT-X-BYTERANGE:100@0"])
+def test_video_that_cannot_be_separated(monkeypatch, tmp_path, line):
+    class Locked(Film):
+        def body(self, name):
+            body = super().body(name)
+            return body.replace(b"#EXTINF", line.encode() + b"\n#EXTINF", 1) if name == "v.m3u8" else body
+
+    monkeypatch.setitem(globals(), "Film", Locked)
+    assert play(monkeypatch, tmp_path, STREAM.format("", ""), init(VIDEO, AAC)) == (
+        [("Originale", None, None)], [PLAIN], "")
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="serve ffmpeg")

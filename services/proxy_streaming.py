@@ -5,8 +5,7 @@ import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 import aiohttp
-from services.dual.video import byte_range, video_only
-import services.dual.prefetch as dual_prefetch
+from services.dual.tracks import SplitError, split, splitter
 import services.extractor_subtitles as extractor_subtitles
 import config as _config
 from config import is_proxy_alive
@@ -627,6 +626,10 @@ class HLSProxyStreamingMixin:
             head = raw[:8].hex() if raw else "empty"
             raise _ParallelFallback(f"assembled head {head} not TS")
 
+        dual_track = request.query.get("dual_track", "")
+        if dual_track:
+            return await self._one_track_response(raw, dual_track)
+
         # 3) Stream the assembled segment to the client.
         response_headers = {}
         set_response_header(response_headers, "Content-Type", "video/mp2t")
@@ -1113,10 +1116,17 @@ class HLSProxyStreamingMixin:
             return web.Response(text=f"Segment error: {str(e)}", status=500)
 
     @staticmethod
-    def _loopback_base(request) -> str:
-        sockname = request.transport.get_extra_info("sockname") if request.transport else None
-        port = sockname[1] if sockname else int(os.environ.get("PORT", "7860"))
-        return f"http://127.0.0.1:{port}"
+    async def _one_track_response(body: bytes, dual_track: str) -> web.Response:
+        """A segment already in memory, reduced to one of its tracks."""
+        headers = {"Access-Control-Allow-Origin": "*"}
+        try:
+            body = await asyncio.to_thread(split, body, dual_track)
+        except SplitError as exc:
+            logger.warning("DUAL segment not separated: %s", exc)
+            return web.Response(status=502, text="Invalid DUAL segment", headers=headers)
+        headers |= {"Content-Type": "video/mp2t" if body[:1] == b"G" else "video/mp4", "Accept-Ranges": "none",
+                    "Cache-Control": "no-transform", "Content-Encoding": "identity"}
+        return web.Response(body=body, headers=headers)
 
     async def _waf_impersonation_works(self, stream_url, headers, session_proxy, disable_ssl) -> bool:
         """One-shot check: does the same request pass with a browser TLS fingerprint?
@@ -1169,32 +1179,10 @@ class HLSProxyStreamingMixin:
         """Effettua il proxy dello stream con gestione manifest e AES-128"""
         is_hls_segment_request = request.path.startswith("/proxy/hls/segment.")
         try:
-            dual_video_track = int(request.query.get("dual_video_track", "0"))
-            if not 0 <= dual_video_track <= 0xffffffff:
-                raise ValueError()
+            dual_track = request.query.get("dual_track", "")
+            separate = splitter(dual_track) if dual_track else None
         except ValueError:
-            return web.Response(status=400, text="Invalid DUAL video track")
-        prefetch_stream = stream_key or request.query.get("stream_key", "")
-        is_dual_prefetch = request.headers.get(dual_prefetch.PREFETCH_HEADER) == "1"
-        if dual_video_track and is_hls_segment_request and not is_dual_prefetch:
-            segment_key = request.query.get("d", "")
-            cached_segment = await dual_prefetch.lookup(segment_key, dual_video_track)
-            if cached_segment is not None:
-                body, status, content_range = byte_range(cached_segment, request.headers.get("Range"))
-                cached_headers = {
-                    "Content-Type": "video/mp4",
-                    "Accept-Ranges": "bytes",
-                    "Content-Length": str(len(body)),
-                    "Cache-Control": "no-transform",
-                    "Content-Encoding": "identity",
-                    "Access-Control-Allow-Origin": "*",
-                    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-                    "Access-Control-Allow-Headers": "Range, Content-Type",
-                }
-                if content_range:
-                    cached_headers["Content-Range"] = content_range
-                dual_prefetch.schedule_after(segment_key, dual_video_track, self._loopback_base(request), stream=prefetch_stream)
-                return web.Response(body=body, status=status, headers=cached_headers)
+            return web.Response(status=400, text="Invalid DUAL track")
         if bypass_warp is None:
             bypass_warp = request.query.get("warp", "").lower() == "off"
         bypass_proxies = request.query.get("proxy", "").lower() == "off"
@@ -1302,10 +1290,9 @@ class HLSProxyStreamingMixin:
                 keys_to_remove = [k for k in headers.keys() if k.lower() == h]
                 for k in keys_to_remove: del headers[k]
 
-            dual_video_range = next((value for name, value in headers.items() if name.lower() == "range"), None)
-            if dual_video_track:
-                # Filtering needs complete boxes. Slice the filtered response
-                # afterwards; equal-size free boxes preserve byte-range offsets.
+            if dual_track:
+                # One track needs the whole segment: positions in it are not
+                # those of the source, so ranges are answered in full.
                 headers = {name: value for name, value in headers.items() if name.lower() not in {"range", "if-none-match", "if-modified-since"}}
 
             # Manifest requests must be fetched in full. Some players probe the
@@ -1395,7 +1382,7 @@ class HLSProxyStreamingMixin:
                 )
 
             if is_hls_segment_request and self._segment_coalesce_eligible(request):
-                coalesce_key = (self._segment_coalesce_key(stream_url, headers), dual_video_track)
+                coalesce_key = (self._segment_coalesce_key(stream_url, headers), dual_track)
                 inflight = self._segment_inflight_map()
                 pending = inflight.get(coalesce_key)
                 if pending is not None:
@@ -1685,6 +1672,8 @@ class HLSProxyStreamingMixin:
                                 log_context(rot_proxy),
                             )
                             rot_body = await rot_resp.read()
+                            if dual_track:
+                                return await self._one_track_response(rot_body, dual_track)
                             rh = dict(rot_resp.headers)
                             rh["Access-Control-Allow-Origin"] = "*"
                             return web.Response(body=rot_body, status=rot_resp.status, headers=rh)
@@ -1893,17 +1882,8 @@ class HLSProxyStreamingMixin:
                                                 logger.info("✅ Transient CDN 403 resolved on retry %d for %s", att + 1, stream_url.split('/')[-1].split('?')[0])
                                                 q_body = await quick_resp.read()
                                                 q_headers = dict(quick_resp.headers)
-                                                if dual_video_track:
-                                                    try:
-                                                        q_body = await asyncio.to_thread(video_only, q_body, dual_video_track)
-                                                    except ValueError:
-                                                        return web.Response(status=502, text="Invalid DUAL fMP4 segment", headers={"Access-Control-Allow-Origin": "*"})
-                                                    q_body, q_status, q_range = byte_range(q_body, dual_video_range)
-                                                    q_headers = {name: value for name, value in q_headers.items() if name.lower() not in {"content-range", "content-length", "etag", "last-modified", "content-encoding", "transfer-encoding"}}
-                                                    q_headers.update({"Content-Type": "video/mp4", "Access-Control-Allow-Origin": "*", "Accept-Ranges": "bytes"})
-                                                    if q_range:
-                                                        q_headers["Content-Range"] = q_range
-                                                    return web.Response(body=q_body, status=q_status, headers=q_headers)
+                                                if dual_track:
+                                                    return await self._one_track_response(q_body, dual_track)
                                                 q_headers["Access-Control-Allow-Origin"] = "*"
                                                 is_image = q_headers.get("content-type", "").startswith("image/") or self._is_image_magic(q_body)
                                                 if is_image or request.path.endswith(".ts") or stream_url.endswith(".ts"):
@@ -2034,7 +2014,7 @@ class HLSProxyStreamingMixin:
                     or self._is_image_url(stream_url)
                 )
 
-                if (is_direct_media_stream or is_segment_like) and not is_image_payload and not dual_video_track:
+                if (is_direct_media_stream or is_segment_like) and not is_image_payload:
                     stream_ext = os.path.splitext(stream_url.split("?", 1)[0].lower())[1]
                     is_fmp4_segment = stream_ext in {".m4s", ".mp4", ".m4a", ".m4v", ".m4i"}
                     # fMP4 has its own init box: never treat it as image-wrapped.
@@ -2063,6 +2043,8 @@ class HLSProxyStreamingMixin:
                             img_bytes = bytes(buf)
                             unwrapped = await asyncio.to_thread(self._strip_fake_png_header_from_ts, img_bytes)
                             if self._is_valid_ts(unwrapped):
+                                if dual_track:
+                                    return await self._one_track_response(unwrapped, dual_track)
                                 img_headers = {
                                     "Content-Type": "video/mp2t",
                                     "Content-Length": str(len(unwrapped)),
@@ -2104,6 +2086,9 @@ class HLSProxyStreamingMixin:
                     # See the buffered path: keep segments uncompressed end to end.
                     response_headers["Cache-Control"] = "no-transform"
                     response_headers["Content-Encoding"] = "identity"
+                    if separate:  # the length is known only at the end
+                        response_headers.pop("Content-Length", None)
+                        response_headers["Accept-Ranges"] = "none"
 
                     response = web.StreamResponse(status=resp.status, headers=response_headers)
                     await response.prepare(request)
@@ -2112,17 +2097,24 @@ class HLSProxyStreamingMixin:
                         # unwrap above, so no strip here: the old partial
                         # first-chunk strip could not unwrap 7MB PNGs and
                         # forwarded them as video (silent green screen).
-                        if peek_iter is not None:
-                            if peek_first:
-                                await self._write_with_backpressure(response, peek_first)
-                            async for chunk in peek_iter:
+                        if peek_first:
+                            if separate:
+                                peek_first = separate.feed(peek_first)
+                            await self._write_with_backpressure(response, peek_first)
+                        async for chunk in peek_iter or resp.content.iter_any():
+                            if separate:
+                                chunk = separate.feed(chunk)
+                            if chunk:
                                 await self._write_with_backpressure(response, chunk)
-                        else:
-                            async for chunk in resp.content.iter_any():
-                                await self._write_with_backpressure(response, chunk)
+                        if separate:
+                            separate.finish()
                         await response.write_eof()
                         return response
-                    except (ClientPayloadError, ConnectionResetError, OSError) as e:
+                    except (ClientPayloadError, ConnectionResetError, OSError, SplitError) as e:
+                        if separate and request.transport:
+                            # Without a length only a broken connection tells
+                            # the player that the segment is incomplete.
+                            request.transport.abort()
                         logger.info(
                             "Stream relay interrupted [%s]: %s [%s]",
                             type(e).__name__,
@@ -2231,7 +2223,7 @@ class HLSProxyStreamingMixin:
                         extractor_key=extractor_key or request.query.get("extractor_key"),
                         stream_key=stream_key or request.query.get("stream_key"),
                         max_res=self._request_forces_max_res(request, extractor_key, "hls"),
-                        dual_video_track=dual_video_track,
+                        dual_track=dual_track,
                         external_subtitles=extractor_subtitles.lookup(stream_key),
                     )
                     return web.Response(text=rewritten, headers={
@@ -2379,17 +2371,8 @@ class HLSProxyStreamingMixin:
                     )
                     segment_was_stripped = len(content_bytes) != original_len
 
-                if dual_video_track:
-                    try:
-                        content_bytes = await asyncio.to_thread(video_only, content_bytes, dual_video_track)
-                    except ValueError as exc:
-                        logger.warning("DUAL video filtering failed: %s", exc)
-                        return web.Response(status=502, text="Invalid DUAL fMP4 segment", headers={"Access-Control-Allow-Origin": "*"})
-                    if is_hls_segment_request and response_status == 200:
-                        segment_key = request.query.get("d", "")
-                        dual_prefetch.store(segment_key, dual_video_track, content_bytes, stream=prefetch_stream)
-                        if not is_dual_prefetch:
-                            dual_prefetch.schedule_after(segment_key, dual_video_track, self._loopback_base(request), stream=prefetch_stream)
+                if dual_track:
+                    return await self._one_track_response(content_bytes, dual_track)
 
                 response_headers = {}
 
@@ -2406,14 +2389,6 @@ class HLSProxyStreamingMixin:
                 ]:
                     if header in response_source_headers:
                         response_headers[header] = response_source_headers[header]
-
-                if dual_video_track:
-                    response_headers = {name: value for name, value in response_headers.items() if name.lower() not in {"content-range", "etag", "last-modified"}}
-                    set_response_header(response_headers, "Content-Type", "video/mp4")
-                    set_response_header(response_headers, "Accept-Ranges", "bytes")
-                    content_bytes, response_status, filtered_range = byte_range(content_bytes, dual_video_range)
-                    if filtered_range:
-                        set_response_header(response_headers, "Content-Range", filtered_range)
 
                 # ✅ FIX: Forza Content-Type coerente se il server non lo invia correttamente
                 if (

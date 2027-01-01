@@ -56,7 +56,11 @@ class Source:
             async def text():
                 return body.decode()
 
-            yield SimpleNamespace(status=503 if busy else 200, url=url, read=read, text=text)
+            async def first(_limit):
+                return body
+
+            yield SimpleNamespace(status=503 if busy else 200, url=url, read=read, text=text,
+                                  content=SimpleNamespace(readexactly=first))
         finally:
             self.active -= 1
 

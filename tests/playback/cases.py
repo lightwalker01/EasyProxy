@@ -6,6 +6,7 @@ I difetti noti stanno in KNOWN: quando uno è corretto la sua prova "passa" e il
 """
 from dataclasses import dataclass, field
 
+CODECS = {"aac": "mp4a.40.2", "ac3": "ac-3", "eac3": "ec-3"}
 # Sottotitoli della fonte video: (lingua, nome, com'è). `com'è` è spiegato in sources.Sources.subtitle
 GOOD = (("en", "English", "playlist"),)
 
@@ -23,6 +24,7 @@ class Case:
     delay: int = 0                      # ritardo di ogni risposta dell'audio italiano, in millisecondi
     shift: float = 0.0                  # sfasamento dell'italiano, in secondi
     resume: float = 0.0                 # da dove riprende la visione
+    ranges: bool = True                 # la fonte video accetta richieste di una parte del file
     original_lang: str = "en"           # lingua originale secondo TMDB, aggiunta al link da JanuSync
     original: str | None = "eng"        # voce che deve uscire scegliendo l'originale
     tracks: tuple = ("ita", "")         # LANGUAGE delle tracce attese; "" = lingua non dichiarata
@@ -52,7 +54,7 @@ CASES = (
     Case("ts-separate", video="ts", separate=(("eng", "en", "English"),), delay=300, tracks=("ita", "en")),
     # Dolby
     Case("fmp4-eac3", included="eng:eac3"),
-    Case("ts-ac3", video="ts", included="eng:ac3"),
+    Case("ts-ac3", video="ts", included="eng:ac3", ranges=False),
     Case("italian-eac3", italian="eac3", separate=(("eng", "en", "English"),), tracks=("ita", "en")),
     # Sottotitoli
     Case("subs-html", separate=(("eng", "en", "English"),), tracks=("ita", "en"), lost=("Rotto",),
@@ -61,7 +63,7 @@ CASES = (
          subtitles=(*GOOD, ("fr", "Rotto", "empty"))),
     Case("subs-direct-file", separate=(("eng", "en", "English"),), tracks=("ita", "en"),
          subtitles=(*GOOD, ("fr", "Diretto", "vtt"))),
-    Case("subs-external", separate=(("eng", "en", "English"),), tracks=("ita", "en"), lost=("Rotto",),
+    Case("subs-external", separate=(("eng", "en", "English"),), tracks=("ita", "en"),
          external=(("fr", "Esterno", "srt"), ("de", "Rotto", "502"))),
     Case("subs-rescued", separate=(("eng", "en", "English"),), tracks=("ita", "en"),
          subtitles=(("en", "English", "502"),), external=(("en", "English", "srt"),)),
@@ -80,10 +82,10 @@ CASES = (
          italian_others=(("eng", "en", "British English"),)),
 )
 
-# Difetti noti: (prova, chi la fa) -> correzione che li risolve. Le prove sono in test_playlist.py e test_players.py;
-# chi la fa è un player, oppure "hls.js" o "native" per la playlist.
-KNOWN: dict[tuple[str, str, str], str] = {}
+# Difetti noti: (motivo, prova, casi, player). Le prove sono in test_playlist.py, senza player, e test_players.py.
+KNOWN: tuple[tuple[str, str, str, str], ...] = ()
 
 
-def known(test: str, case: str, who: str) -> str | None:
-    return KNOWN.get((test, case, who))
+def known(test: str, case: str, player: str = "") -> str | None:
+    return next((reason for reason, name, cases, players in KNOWN
+                 if name == test and case in cases.split() and player in (players.split() or [""])), None)

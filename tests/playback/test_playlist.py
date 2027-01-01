@@ -4,46 +4,45 @@ import re
 import subprocess
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from .cases import CASES, known
+from utils.hls_master import attributes
 
-# Come si presentano uno script (hls.js) e un lettore interno (Safari, VLC)
-ASKERS = {"hls.js": {"Origin": "https://web.stremio.com", "Sec-Fetch-Dest": "empty"}, "native": {}}
+from .cases import CASES, CODECS, known
 
 
 def parameters(test: str):
-    return [pytest.param(case, who, id=f"{case.name}-{who}", marks=[pytest.mark.xfail(
-        reason=reason, strict=True, raises=AssertionError)] if (reason := known(test, case.name, who)) else [])
-        for case in CASES for who in ASKERS]
+    return [pytest.param(case, id=case.name, marks=[pytest.mark.xfail(
+        reason=reason, strict=True, raises=AssertionError)] if (reason := known(test, case.name)) else [])
+        for case in CASES]
 
 
-def read(url: str, who: str) -> bytes:
+def read(url: str) -> bytes:
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=ASKERS[who]), timeout=60) as answer:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=60) as answer:
             return answer.read()
     except urllib.error.HTTPError as error:
         raise AssertionError(f"HTTP {error.code} da {url.split('?')[0]}") from error
-
-
-def attributes(line: str) -> dict:
-    return {key: value.strip('"') for key, value in re.findall(r'([A-Z-]+)=("[^"]*"|[^,]*)', line.split(":", 1)[1])}
 
 
 class Master:
     def __init__(self, text: str):
         lines = text.splitlines()
         media = [attributes(line) for line in lines if line.startswith("#EXT-X-MEDIA:")]
-        self.audio = [item for item in media if item["TYPE"] == "AUDIO"]
         self.subtitles = [item for item in media if item["TYPE"] == "SUBTITLES"]
-        self.videos = [line for line in lines if line.startswith("http")]
+        # (formati, tracce audio, video) di ogni variante, nell'ordine in cui si offrono
+        self.variants = []
+        for line, url in zip(lines, lines[1:]):
+            if line.startswith("#EXT-X-STREAM-INF:"):
+                variant = attributes(line)
+                self.variants.append((variant["CODECS"].split(","), [
+                    item for item in media if item["TYPE"] == "AUDIO" and item["GROUP-ID"] == variant["AUDIO"]], url))
 
 
-def playlist(url: str, who: str) -> tuple[list[str], list[str]]:
+def playlist(url: str) -> tuple[list[str], list[str]]:
     """Intestazione (se c'è) e pezzi."""
-    text = read(url, who).decode()
+    text = read(url).decode()
     assert text.startswith(("#EXTM3U", "\ufeff#EXTM3U")), "non è una playlist"
     return re.findall(r'#EXT-X-MAP:URI="([^"]+)"', text), [line for line in text.splitlines() if line.startswith("http")]
 
@@ -57,28 +56,27 @@ def packets(data: bytes, kind: str) -> list[dict]:
 
 
 @pytest.fixture
-def master(proxy, case, who):
-    return Master(read(proxy.link(case), who).decode())
+def master(proxy, case):
+    return Master(read(proxy.link(case)).decode())
 
 
-@pytest.mark.parametrize("case, who", parameters("opens"))
-def test_opens(master, case, who):
+@pytest.mark.parametrize("case", parameters("opens"))
+def test_opens(master, case):
     """Tutto ciò che la playlist elenca si apre: a Safari basta un sottotitolo rotto per rinunciare al film."""
-    for item in [*master.audio, *master.subtitles, *({"URI": url, "NAME": "video"} for url in master.videos)]:
-        if "URI" not in item:
-            continue
+    videos = [{"NAME": "video", "URI": url} for _, _, url in master.variants]
+    for item in [*videos, *(track for _, tracks, _ in master.variants for track in tracks), *master.subtitles]:
         try:
-            header, segments = playlist(item["URI"], who)
+            header, segments = playlist(item["URI"])
             assert segments, "playlist senza pezzi"
             for url in [*header, segments[0], segments[-1]]:
-                assert read(url, who), "pezzo vuoto"
+                assert read(url), "pezzo vuoto"
         except AssertionError as error:
             raise AssertionError(f"{item.get('TYPE', '')} {item['NAME']}: {error}") from error
 
 
-@pytest.mark.parametrize("case, who", parameters("subtitles"))
-def test_subtitles(master, case, who):
-    """I sottotitoli buoni ci sono tutti, quelli rotti nessuno."""
+@pytest.mark.parametrize("case", parameters("subtitles"))
+def test_subtitles(master, case):
+    """I sottotitoli buoni ci sono tutti; le playlist rotte nessuna."""
     names = {item["NAME"] for item in master.subtitles}
     wanted = {name for _, name, _ in (*case.subtitles, *case.external)} - set(case.lost)
     assert wanted <= names and not names & set(case.lost), names
@@ -86,38 +84,46 @@ def test_subtitles(master, case, who):
         assert re.fullmatch(r"[a-z]{2,3}(-[A-Za-z0-9]+)*", item.get("LANGUAGE", "und")), item["LANGUAGE"]
 
 
-@pytest.mark.parametrize("case, who", parameters("languages"))
-def test_languages(master, case, who):
-    """Solo italiano, predefinito, e lingua originale."""
-    assert tuple(item.get("LANGUAGE", "") for item in master.audio) == case.tracks
-    assert [item["DEFAULT"] for item in master.audio] == ["YES"] + ["NO"] * (len(case.tracks) - 1)
+@pytest.mark.parametrize("case", parameters("languages"))
+def test_languages(master, case):
+    """Solo italiano, predefinito, e lingua originale; il Dolby resta fuori dall'ultima variante, per chi non lo legge."""
+    dolby = ":" in (case.included or "")
+    assert [tuple(item.get("LANGUAGE", "") for item in tracks) for _, tracks, _ in master.variants] == (
+        [case.tracks, case.tracks[:1]] if dolby else [case.tracks])
+    for codecs, tracks, _ in master.variants:
+        assert [item["DEFAULT"] for item in tracks] == ["YES"] + ["NO"] * (len(tracks) - 1)
+        assert codecs[1] == CODECS[case.italian]
+    assert not dolby or set(master.variants[0][0]) - set(master.variants[1][0]) == {CODECS[case.included.split(":")[1]]}
 
 
-@pytest.mark.parametrize("case, who", parameters("video"))
-def test_video(master, sources, case, who):
-    """I lettori interni ricevono il video com'è; hls.js un flusso per traccia, se l'audio era incluso."""
-    header, segments = playlist(master.videos[0], who)
+@pytest.mark.parametrize("case", parameters("tracks"))
+def test_tracks(master, sources, case):
+    """Immagini e audio incluso arrivano in due flussi, identici alla fonte campione per campione."""
     folder = sources.media.root / sources.video_folder(case)
-    names = [*(["init.mp4"] if header else []), *(f"s{n}.{'m4s' if header else 'ts'}" for n in range(len(segments)))]
-    received = [read(url, who) for url in (*header, *segments)]
-    wanted = [(folder / name).read_bytes() for name in names]
-    if who == "native" or not case.included:
-        assert [a == b for a, b in zip(received, wanted, strict=True)] == [True] * len(names)
+    kind = "m4s" if case.video == "fmp4" else "ts"
+    wanted = [(folder / name).read_bytes() for name in (["init.mp4"] if kind == "m4s" else []) + [
+        f"s{index}.{kind}" for index in range(len(list(folder.glob(f"s*.{kind}"))))]]
+
+    def received(url: str) -> list[bytes]:
+        header, segments = playlist(url)
+        return [read(address) for address in (*header, *segments)]
+
+    _, tracks, url = master.variants[0]
+    picture = received(url)
+    assert len(picture) == len(wanted)
+    if not case.included:
+        assert [a == b for a, b in zip(picture, wanted)] == [True] * len(wanted), "il video non andava toccato"
         return
-    start, source_start = (received.pop(0), wanted.pop(0)) if header else (b"", b"")
-    for index in (0, 3):
-        mine, source = start + received[index], source_start + wanted[index]
-        assert packets(mine, "a") == [], "c'è ancora l'audio incluso"
-        assert packets(mine, "v") == packets(source, "v"), "immagini diverse dalla fonte"
-        # Safari rifiuta i pezzi in cui l'audio è nascosto ma ancora presente
-        audio = sum(int(packet["size"]) for packet in packets(source, "a"))
-        assert len(source) - len(mine) > audio * 0.9, "l'audio è nascosto, non tolto"
-
-
-def test_two_players_together(proxy):
-    """Chi apre lo stesso film nello stesso momento riceve la versione adatta a sé, non quella dell'altro."""
-    url = proxy.link(next(case for case in CASES if case.name == "inception"))
-    alone = {who: len(re.findall("dual_video_track", read(url, who).decode())) for who in ASKERS}
-    with ThreadPoolExecutor() as pool:
-        both = dict(zip(ASKERS, pool.map(lambda who: read(url, who).decode(), ASKERS)))
-    assert {who: len(re.findall("dual_video_track", text)) for who, text in both.items()} == alone
+    streams = [("v", "a", picture)]
+    if not case.separate:
+        streams.append(("a", "v", received(tracks[1]["URI"])))
+    start = wanted[0] if kind == "m4s" else b""
+    for mine, other, parts in streams:
+        header = parts[0] if start else b""
+        for index in (1, len(wanted) - 1):
+            source = start + wanted[index]
+            assert packets(header + parts[index], mine) == packets(source, mine)
+            assert packets(header + parts[index], other) == [], "due tracce nello stesso flusso"
+            # Nascosto non basta: Safari rifiuta i pezzi in cui l'audio è ancora presente
+            extra = sum(int(packet["size"]) for packet in packets(source, other))
+            assert len(wanted[index]) - len(parts[index]) > extra * 0.9, "l'altra traccia è nascosta, non tolta"

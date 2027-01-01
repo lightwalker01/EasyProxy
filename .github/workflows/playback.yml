@@ -22,7 +22,11 @@ env:
 jobs:
   safari:
     name: Safari
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,6 +51,6 @@ jobs:
           afplay prova.wav & sleep 1
           perl -e 'alarm 20; exec @ARGV' ffmpeg -hide_banner -y -f avfoundation -i ":BlackHole 2ch" -t 3 -af volumedetect -f wav ascolto.wav 2>&1 | tail -20 || true
       - name: Prove
-        run: python -m pytest -q -s tests/playback/test_players.py -k "inception or friends or fmp4-separate" || true
+        run: python -m pytest -q -s tests/playback/test_players.py -k "inception or friends or fmp4-separate or ts-included" || true
         env:
           PLAYERS: safari-native,safari-stremio

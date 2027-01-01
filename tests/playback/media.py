@@ -7,7 +7,6 @@ import threading
 
 SECONDS = 32
 VOICES = {"ita": 1200, "eng": 300, "spa": 700, "kor": 2100}  # Hz, nessuna multipla di un'altra
-CODECS = {"aac": "mp4a.40.2", "ac3": "ac-3", "eac3": "ec-3"}
 
 
 def ffmpeg(*arguments) -> None:

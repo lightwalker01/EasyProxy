@@ -1,11 +1,12 @@
 """Le due fonti finte (video e audio italiano) e l'archivio degli sfasamenti, con ritardi e guasti a richiesta."""
 import json
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .cases import CASES, Case
-from .media import CODECS, SECONDS, Media
+from .cases import CASES, CODECS, Case
+from .media import SECONDS, Media
 
 CUES = "00:00:01.000 --> 00:00:28.000\nProva\n"
 VTT = f"WEBVTT\n\n{CUES}".encode()
@@ -30,7 +31,13 @@ class Sources:
             protocol_version = "HTTP/1.1"
 
             def do_GET(self):
-                self.reply(*sources.answer(self.path.split("?")[0]))
+                status, body, kind = sources.answer(self.path.split("?")[0])
+                part = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+                if part and status == 200 and sources.cases[self.path.split("/")[1]].ranges:
+                    first, last = int(part[1]), min(int(part[2] or len(body)), len(body) - 1)
+                    self.reply(206, body[first:last + 1], kind, f"bytes {first}-{last}/{len(body)}")
+                else:
+                    self.reply(status, body, kind)
 
             def do_POST(self):  # archivio degli sfasamenti
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -38,10 +45,12 @@ class Sources:
                 self.reply(200, json.dumps({"offset": {
                     "status": "ok", "offset": case.shift, "rate": 1.0, "reference_matches_video": True}}).encode(), "json")
 
-            def reply(self, status, body, kind):
+            def reply(self, status, body, kind, position=None):
                 self.send_response(status)
                 self.send_header("Content-Type", TYPES.get(kind, "application/json" if kind == "json" else "text/html"))
                 self.send_header("Content-Length", str(len(body)))
+                if position:
+                    self.send_header("Content-Range", position)
                 self.end_headers()
                 self.wfile.write(body)
 
