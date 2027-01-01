@@ -4,6 +4,21 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è l'u
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
+## v2.18.4-h4: misure di DUAL in casa
+
+### Novità
+- Gli sfasamenti misurati da DUAL restano su questo server, in `/data/dual/offsets.db`. Prima ogni ricerca e ogni misura passavano da un server dell'autore originale: ora non riceve più nulla. I titoli che erano già nel suo archivio vanno misurati di nuovo, una volta sola.
+- Chi vuole può ancora usare un archivio esterno come riserva, con la variabile `DUAL_OFFSET_URL`. Si interroga solo per ciò che manca qui, e non riceve le nostre misure.
+- Una misura non riuscita si ricorda per 10 minuti: un player che insiste riceve subito l'errore, senza rifare tutto il lavoro. Chi prepara il titolo in anticipo lo misura sempre di nuovo.
+- Cinejoy: `/extractor` riporta la pagina con il server che ha risposto (`source_page`), e `?server=nome` ne fissa uno, come per Movy. In DUAL serve sempre lo stesso file.
+
+### Correzioni
+- Cinejoy: il programma che esegue il codice del sito non riceve più le password di EasyProxy.
+- FlareSolverr: `certifi` aggiornato.
+
+### Note
+- La cartella `recordings/dual_data` non si usa più: se c'è, è vuota e si può eliminare.
+
 ## v2.18.4-h3: doppia traccia in DUAL
 
 ### Novità
