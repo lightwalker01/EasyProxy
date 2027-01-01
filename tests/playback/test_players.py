@@ -137,7 +137,10 @@ def watch(browser, url: str, case, dolby: bool):
             browser.choose(state["tracks"].index(others[0]))
             watcher.advances(others[0], state["time"] + 2)
         browser.seek(20 if not case.resume else 4)
-        watcher.advances(others[0] if others else "Italian", 22 if not case.resume else 6)
+        state = watcher.advances(others[0] if others else "Italian", 22 if not case.resume else 6)
+        if others:  # il cambio dopo un salto
+            browser.choose(state["tracks"].index("Italian"))
+            watcher.advances("Italian", state["time"] + 2)
     finally:
         browser.close()
 

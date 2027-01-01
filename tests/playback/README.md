@@ -109,6 +109,10 @@ La causa è un difetto di Safari, noto a hls.js ([segnalazione 8177](https://git
 
 Si è deciso di non correggerlo in EasyProxy. Gli spostamenti non bastano, e partire esattamente da zero fa perdere a Chrome i primi 4 secondi: un arrotondamento di hls.js manda la prima immagine sotto lo zero. Nel banco, se l'avvio si ferma, si fa pausa e play e il film deve ripartire.
 
+### Safari con hls.js: cambio di traccia dopo un salto
+
+Su un dispositivo vero (Safari 26.6) la pagina `/prova` ha dato "Media failed to decode" in 3 cambi su 4, con *Friends* e *Inception*, dopo un salto a 90 secondi. A mano non è successo. Qui non si riproduce: Safari 27.2, filmati di 150 secondi, 203 cambi dopo il salto e 100 senza, nessun errore, né con la `beta.33` né con la `beta.34`. Resta da tenere d'occhio. Il cambio dopo il salto ora fa parte delle prove.
+
 ### Il server della voce italiana che dà errore
 
 Con *Mamma ho perso l'aereo* la `beta.33` si fermava in Safari, partiva di rado in Stremio Web e perdeva la voce in VLC. Nel log di JanuSync il server di quell'audio aveva risposto una volta HTTP 500. Due casi riproducono la situazione: `italian-flaky`, un pezzo su due fallisce alla prima richiesta, e `italian-broken`, un pezzo fallisce sempre.
@@ -118,7 +122,7 @@ Con *Mamma ho perso l'aereo* la `beta.33` si fermava in Safari, partiva di rado 
 | VLC | La voce sparisce dal pezzo guasto fino alla fine | Silenzio di 4 s, poi la voce torna |
 | Stremio Web in Chrome | Errore `fragLoadError` | Nessun errore |
 
-La correzione: tre nuovi tentativi (dopo 0,3, 0,7 e 1,5 s), poi silenzio al posto del pezzo. Che la causa sul film vero sia questa va ancora confermato: il log di EasyProxy ora scrive `asked again` e `replaced by silence`, con il nome del server.
+La correzione: tre nuovi tentativi (dopo 0,3, 0,7 e 1,5 s), poi silenzio al posto del pezzo. Il log di EasyProxy ora scrive `asked again` e `replaced by silence`, con il nome del server. Sul film vero ha confermato la causa: molti HTTP 500, che restano sullo stesso pezzo anche per 8 secondi. Il film parte, ma la voce salta spesso e i nuovi tentativi fanno aspettare anche il video: la correzione va completata.
 
 ### Prestazioni
 
