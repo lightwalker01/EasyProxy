@@ -119,7 +119,7 @@ Se la fine del film è già scaricata e si torna indietro di due pezzi, hls.js 1
 
 ### Il server della voce italiana che dà errore
 
-Con *Mamma ho perso l'aereo* la `beta.33` si fermava in Safari, partiva di rado in Stremio Web e perdeva la voce in VLC. Il server di quell'audio (`sc-u4-01`) ha perso circa metà del film: 47 pezzi su 90 danno HTTP 500, sempre gli stessi. Non cambia nulla aspettando, con altre intestazioni o con una playlist nuova; la macchina è una sola e altri nomi non ce ne sono. Mancano anche pezzi del video, infatti il film si vede male anche da VixSrc senza DUAL.
+Con *Mamma ho perso l'aereo* la `beta.33` si fermava in Safari, partiva di rado in Stremio Web e perdeva la voce in VLC. Il server di quell'audio (`sc-u4-01`) era guasto: 47 pezzi su 90 davano HTTP 500, sempre gli stessi. Non cambiava nulla riprovando, con altre intestazioni o con una playlist nuova; la macchina è una sola e altri nomi non ce ne sono. Mancavano anche pezzi del video, infatti il film si vedeva male anche da VixSrc senza DUAL. Il server si è ripreso da solo in giornata.
 
 Tre casi riproducono la situazione: `italian-flaky`, un pezzo su due fallisce alla prima richiesta; `italian-broken`, un pezzo fallisce sempre; `italian-ruined`, ne manca sempre circa metà.
 
@@ -137,7 +137,7 @@ La `beta.34` metteva il silenzio solo dopo molti tentativi, e intanto si fermava
 | --- | --- | --- |
 | `italian-broken`, `italian-ruined` | 7,6 e 10,1 s | meno di 2 s |
 
-La voce che il server ha perso non si recupera: il film scorre, ma in quei punti tace. Il log scrive `asked again` e `replaced by silence`, con il nome del server.
+Finché il server è guasto il film scorre, ma in quei punti la voce tace. Il log scrive `asked again` e `replaced by silence`, con il nome del server.
 
 ### Prestazioni
 
