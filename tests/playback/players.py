@@ -7,6 +7,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tarfile
@@ -56,7 +57,13 @@ class Site:
                 if path not in files and name in LIBRARIES:
                     files[path] = library(name, folder)
                 body = files.get(path)
-                self.send_response(200 if body else 404)
+                part = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+                self.send_response(404 if not body else 206 if part else 200)
+                if body and part:  # Safari non apre un filmato da chi non accetta richieste parziali
+                    first, last = int(part[1]), min(int(part[2] or len(body)), len(body) - 1)
+                    self.send_header("Content-Range", f"bytes {first}-{last}/{len(body)}")
+                    body = body[first:last + 1]
+                self.send_header("Content-Length", str(len(body or b"")))
                 self.send_header("Content-Type", {"js": "text/javascript", "mp4": "video/mp4"}.get(path.split(".")[-1], "text/html"))
                 self.end_headers()
                 self.wfile.write(body or b"")

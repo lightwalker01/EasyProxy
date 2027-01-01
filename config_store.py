@@ -100,7 +100,7 @@ DEFAULT_CONFIG = {
     "max_res_mpd": False,
     "max_res_hls": False,
     # DUAL: offer picture and original audio of a video that has them together as two
-    # streams. Off: the video goes out untouched, and several players refuse it.
+    # streams. Off: the video goes out untouched, and some players refuse it.
     "dual_separate_audio": True,
     "disable_home_page": None,
     "dvr_enabled": False,

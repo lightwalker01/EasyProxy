@@ -46,6 +46,7 @@ class DualLinksError(Exception):
 # Languages accepted for the chosen audio, with the code used in keys and answers.
 _AUDIO_LANGUAGES = {"de": "deu", "en": "eng", "es": "spa", "fr": "fra", "hi": "hin", "it": "ita", "ru": "rus"}
 _AUDIO_CODECS = {"mp4a", "ac-3", "ac-4", "ec-3", "opus", "vorbis", "alac", "flac"}
+_CUE = re.compile(r"\d\d:\d\d[.,]\d{3}\s*-->")
 _SAFE_HEADERS = re.compile(r"^[A-Za-z0-9-]+$")
 _DUAL_SYNC_TIMEOUT_SECONDS = 120
 # Some players give up after 15 s of silence: start streaming the master
@@ -822,7 +823,7 @@ class HLSProxyDualMixin:
             media = dict(source, url=entry["url"], manifest="")
             playlist, playlist_base = await self._manifest(media)
             if "#EXTINF" not in playlist:
-                if origin == "video" and ("-->" in playlist[:4096]):  # the file itself, without a playlist
+                if origin == "video" and _CUE.search(playlist[:4096]):  # the file itself, without a playlist
                     return await self._register_external_subtitle(request, source, entry, token)
                 raise DualLinksError(502, "not a subtitle playlist")
             key_uri = self._audio_key(playlist)
@@ -1037,9 +1038,10 @@ class HLSProxyDualMixin:
                 label, number = f"{base} {number}", number + 1
             names.add(label)
             uri = str(item["url"]).replace('"', "%22")
-            # Without URI it is the one inside the video (RFC 8216, 4.3.4.2.1)
+            # Without URI it is the one inside the video (RFC 8216, 4.3.4.2.1).
+            # AUTOSELECT=NO: on a device set to that language Safari would start with it.
             originals.append((item.get("codec") or "", _language_attribute(item["language"])
-                              + f',NAME="{label}",DEFAULT=NO,AUTOSELECT=YES' + (f',URI="{uri}"' if uri else "")))
+                              + f',NAME="{label}",DEFAULT=NO,AUTOSELECT=NO' + (f',URI="{uri}"' if uri else "")))
         # A browser without Dolby refuses a variant that declares it: a second
         # variant, with the same video, leaves out the tracks it cannot play.
         common = [item for item in originals if item[0].split(".")[0] in ("", "mp4a", audio_codec.split(".")[0])]
@@ -1150,7 +1152,7 @@ class HLSProxyDualMixin:
             init, start = await asyncio.gather(read(header[1]), read(first, 64 * 1024))
             tracks = mp4_tracks(init)
             return tracks, mp4_start(init, start)
-        except (DualLinksError, ValueError, IndexError) as exc:
+        except (DualLinksError, ValueError, IndexError, ArithmeticError) as exc:
             logger.warning("[DUAL] video %s: %s", "start time unknown" if tracks else "left as it is, tracks unknown", exc)
             return tracks, 0.0
 

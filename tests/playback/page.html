@@ -77,7 +77,6 @@ const list = () => (hls ? hls.audioTracks : [...(v.audioTracks ?? [])]);
 window.bench = {
   state: () => ({ errors, heard, white, silent, now: Date.now() / 1000, time: v.currentTime, width: v.videoWidth, paused: v.paused,
     tracks: list().map((track) => hls ? track.name : track.label),
-    decoded: [v.webkitVideoDecodedByteCount, v.webkitAudioDecodedByteCount],
     chosen: hls ? hls.audioTrack : list().findIndex((track) => track.enabled) }),
   choose(index) {
     if (hls) hls.audioTrack = index;

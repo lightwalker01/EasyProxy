@@ -7,15 +7,20 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 ## v2.18.4-h3: doppia traccia in DUAL
 
 ### Novità
-- DUAL offre due tracce: l'italiano, predefinito, e l'audio originale, da scegliere nel player. Se la fonte del video ha già tracce separate, si riportano quelle, con il loro nome.
-- Il video arriva al player com'è, senza modifiche e senza aspettare il pezzo intero. Prima l'audio originale veniva nascosto, e Safari rifiutava il video.
-- I formati audio sono dichiarati per quello che sono (AAC, AC-3, E-AC-3): decide il player.
+- DUAL offre due tracce: l'italiano, predefinito, e l'audio originale, da scegliere nel player.
+- Se il video ha già l'audio originale al suo interno, immagini e audio arrivano al player come due flussi. Niente si ricodifica e la qualità non cambia. È la forma che accettano tutti: Safari, Stremio Web, Chrome, VLC. Si può spegnere in Settings, DUAL.
+- Con `original_lang` nel link (codice di TMDB) accanto all'italiano resta solo la lingua originale, se la fonte ce l'ha.
+- I formati audio sono dichiarati per quello che sono (AAC, AC-3, E-AC-3). Chi non legge il Dolby riceve comunque il film in italiano.
 
 ### Correzioni
-- L'audio scelto può essere anche in Dolby (AC-3, E-AC-3): prima falliva sempre.
+- La voce italiana era in anticipo sulle immagini di 60-80 millesimi di secondo, e di più con i video il cui orologio non parte da zero. Ora segue il video.
+- Un sottotitolo che non si apre non impedisce più al film di partire.
+- L'audio scelto può essere anche in Dolby: prima falliva sempre.
+- Le lingue si riconoscono per intero: "French" non passa più per inglese, né "British English" per italiano.
 
 ### Note
-- Nei browser che usano hls.js su PC (per esempio Stremio Web in Chrome) i video fMP4 con l'audio incluso si bloccano, e quelli con audio Dolby non partono. Safari, VLC e i video MPEG-TS o con tracce separate non ne risentono.
+- Scegliendo l'audio originale contenuto nel video, i pezzi si scaricano due volte dalla fonte.
+- Banco di prova con player veri in `tests/playback`, con i risultati.
 
 ## v2.18.4-h2: DUAL più affidabile
 

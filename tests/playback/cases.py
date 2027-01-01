@@ -64,6 +64,8 @@ CASES = (
          subtitles=(*GOOD, ("fr", "Rotto", "html"))),
     Case("subs-empty", separate=(("eng", "en", "English"),), tracks=("ita", "en"), lost=("Rotto",),
          subtitles=(*GOOD, ("fr", "Rotto", "empty"))),
+    Case("subs-late", separate=(("eng", "en", "English"),), tracks=("ita", "en"),
+         subtitles=(*GOOD, ("fr", "Vuoto", "late"))),
     Case("subs-direct-file", separate=(("eng", "en", "English"),), tracks=("ita", "en"),
          subtitles=(*GOOD, ("fr", "Diretto", "vtt"))),
     Case("subs-external", separate=(("eng", "en", "English"),), tracks=("ita", "en"),

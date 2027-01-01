@@ -6,7 +6,14 @@ name: Riproduzione
 on:
   push:
     branches: ['claude/**', 'feat/**', 'fix/**']
-    paths: ['services/**', 'tests/playback/**', '.github/workflows/playback.yml']
+    paths:
+      - 'services/**'
+      - 'extractors/base.py'
+      - 'utils/**'
+      - 'requirements.txt'
+      - 'tests/playback/**'
+      - '.github/workflows/playback.yml'
+      - '!**/*.md'
   workflow_dispatch:
 
 permissions:
@@ -20,14 +27,45 @@ env:
   PLAYBACK_WORK: ${{ github.workspace }}/.playback
 
 jobs:
-  safari:
-    name: Safari
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-26-intel, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+        include:
+          - { name: 'Playlist, VLC e mpv', players: 'vlc,mpv', tests: 'tests/playback' }
+          - { name: 'Chrome, hls.js di Stremio', players: 'chrome-stremio', tests: 'tests/playback/test_players.py' }
+          - { name: 'Chrome, hls.js recente', players: 'chrome-hlsjs', tests: 'tests/playback/test_players.py' }
+          - { name: 'Chrome, lettore interno', players: 'chrome-native', tests: 'tests/playback/test_players.py' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12' # come l'immagine base del Dockerfile
+      - name: Strumenti
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends ffmpeg vlc-bin vlc-plugin-base mpv
+          pip install -q --retries 10 --require-hashes -r requirements.txt
+          pip install -q --retries 10 pytest==9.2.0
+      - name: Prove
+        run: python -m pytest -q -rA --tb=short ${{ matrix.tests }}
+        env:
+          PLAYERS: ${{ matrix.players }}
+
+  safari:
+    name: Safari, ${{ matrix.name }}
+    # Intel: qui i Mac con processore Apple restano in coda anche per ore, e la versione di Safari è la stessa
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'lettore interno', players: 'safari-native' }
+          - { name: 'hls.js di Stremio', players: 'safari-stremio' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -35,24 +73,18 @@ jobs:
           python-version: '3.12'
       - name: Strumenti
         run: |
-          pip install --quiet --require-hashes -r requirements.txt
-          pip install --quiet pytest==9.2.0
+          pip install -q --retries 10 --require-hashes -r requirements.txt
           # L'ffmpeg di Homebrew, sui Mac Intel, si compila da zero: mezz'ora
-          pip install --quiet --only-binary :all: imageio-ffmpeg==0.7.0
-          mkdir -p "$RUNNER_TEMP/bin"
+          pip install -q --retries 10 --only-binary :all: pytest==9.2.0 imageio-ffmpeg==0.7.0
+          mkdir "$RUNNER_TEMP/bin"
           ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/bin/ffmpeg"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          # Un'uscita audio finta: senza, la pagina non sente nulla
+          brew install --quiet --cask blackhole-2ch || true
+          sudo killall coreaudiod || true
+          sleep 3; system_profiler SPAudioDataType || true
           sudo safaridriver --enable
-          sw_vers; /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" /Applications/Safari.app/Contents/Info.plist
       - name: Prove
-        run: python -m pytest -q -s tests/playback/test_players.py -k "inception or friends or fmp4-separate or subs-html or ts-clock or eac3" || true
+        run: python -m pytest -q -rA --tb=short tests/playback/test_players.py
         env:
-          PLAYERS: safari-native,safari-stremio
-      - name: Controllo con la versione di prima
-        run: |
-          git fetch -q --depth 50 origin feat/doppia-traccia
-          git worktree add -q "$RUNNER_TEMP/prima" 158ec8d
-          python -m pytest -q -s tests/playback/test_players.py -k "inception or friends or subs-html" || true
-        env:
-          PLAYERS: safari-native,safari-stremio
-          PLAYBACK_EASYPROXY: ${{ runner.temp }}/prima
+          PLAYERS: ${{ matrix.players }}

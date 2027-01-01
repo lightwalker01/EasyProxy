@@ -97,27 +97,31 @@ class Listener:
 
 
 def watch(browser, url: str, case):
-    """Il lettore interno di Safari non si lascia ascoltare dalla pagina: si guarda che il film avanzi e quale traccia è attiva."""
-    def advances(chosen: int, beyond: float):
-        limit = time.time() + 20
+    """Safari: si guarda che il film avanzi e quale traccia è attiva. Se la pagina riesce a sentire, conta anche la voce."""
+    def advances(chosen: int, voice: str, beyond: float, patience: float = 20):
+        limit = time.time() + patience
         while True:
             state = browser.state()
+            brief = f"a {state['time']:.1f} s, traccia {state['chosen']} di {state['tracks']}, {Listener.story(state['heard'])}"
             assert not state["errors"], state["errors"]
             if state["time"] > beyond and state["width"] and state["chosen"] == chosen:
+                recent = {names for at, names in state["heard"] if names and at > state["now"] - 1}
+                assert recent <= {voice}, brief
+                print("SAFARI", case.name, browser.engine, brief)
                 return state
-            assert time.time() < limit, {**state, "heard": "", "white": "", "silent": ""}
+            assert time.time() < limit, brief
             time.sleep(0.25)
 
     browser.open(url, case.resume)
     try:
-        state = advances(0, case.resume + 3)
-        print("SAFARI", case.name, {**state, "heard": Listener.story(state["heard"]), "white": "", "silent": ""})
+        state = advances(0, "ita", case.resume + 3, 60)  # il primo avvio su un Mac virtuale è lento
         assert len(state["tracks"]) == len(case.tracks), state["tracks"]
-        if len(state["tracks"]) > 1:
-            browser.choose(1)
-            advances(1, state["time"] + 2)
+        last, voice = (1, case.original) if len(state["tracks"]) > 1 else (0, "ita")
+        if last:
+            browser.choose(last)
+            advances(last, voice, state["time"] + 2)
         browser.seek(20 if not case.resume else 4)
-        advances(len(state["tracks"]) > 1, 22 if not case.resume else 6)
+        advances(last, voice, 22 if not case.resume else 6)
     finally:
         browser.close()
 
@@ -132,7 +136,7 @@ def test_plays(case, player, proxy, request):
             assert heard == {case.original}
         return
     name, engine = player.split("-")
-    if player == "safari-native":
+    if name == "safari":
         return watch(players.Browser(request.getfixturevalue("drivers")(name), request.getfixturevalue("site"), engine),
                      proxy.link(case), case)
     browser = players.Browser(request.getfixturevalue("drivers")(name), request.getfixturevalue("site"), engine)

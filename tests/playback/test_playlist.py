@@ -144,5 +144,5 @@ def test_clock(master, case):
     assert abs(first(tracks[0]["URI"], "a") - begin) < 0.03
     for item in master.subtitles:
         text = read(playlist(item["URI"])[1][0]).decode()
-        mark = re.search(r"MPEGTS:(\d+)", text)
-        assert abs(int(mark[1]) / 90000 - begin) < 0.03 if mark else begin < 0.03, item["NAME"]
+        mark = re.search(r"MPEGTS:(\d+),LOCAL:00:00:00.000", text)
+        assert "-->" not in text or abs(int(mark[1]) / 90000 - begin) < 0.03, item["NAME"]

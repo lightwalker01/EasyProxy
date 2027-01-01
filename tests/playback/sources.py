@@ -94,9 +94,11 @@ class Sources:
         if how == "502":
             return 502, b"Bad Gateway", "html"
         if how == "html":            # una pagina al posto della playlist
-            return 200, b"<html><body>Not found</body></html>", "html"
+            return 200, b"<html><!-- errore --><body>Not found</body></html>", "html"
         if how in ("vtt", "srt"):    # il file, senza playlist
             return 200, VTT if how == "vtt" else SRT, how
+        if file.endswith(".vtt") and how == "late":  # la playlist c'è, il contenuto no
+            return 502, b"Bad Gateway", "html"
         if file.endswith(".vtt"):
             return 200, VTT, "vtt"
         segment = "" if how == "empty" else f"#EXTINF:{SECONDS}.0,\nfile.vtt\n"
