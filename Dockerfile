@@ -119,6 +119,10 @@ ARG FORK_VERSION=""
 ENV EASYPROXY_FORK_VERSION=${FORK_VERSION}
 EXPOSE 7860
 VOLUME ["/data"]
+# Only the server itself: WARP restarts on its own, and a broken site is not a broken
+# EasyProxy. When WARP does not connect, the start can take about three minutes.
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=4m --start-interval=5s \
+    CMD curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:${PORT:-7860}/health"
 
 # 6. Execution
 ENTRYPOINT ["/bin/bash", "/app/entrypoint.sh"]

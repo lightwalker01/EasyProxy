@@ -11,6 +11,7 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 - Chi vuole può ancora usare un archivio esterno come riserva, con la variabile `DUAL_OFFSET_URL`. Si interroga solo per ciò che manca qui, e non riceve le nostre misure.
 - Una misura non riuscita si ricorda per 10 minuti: un player che insiste riceve subito l'errore, senza rifare tutto il lavoro. Chi prepara il titolo in anticipo lo misura sempre di nuovo.
 - Cinejoy: `/extractor` riporta la pagina con il server che ha risposto (`source_page`), e `?server=nome` ne fissa uno, come per Movy. In DUAL serve sempre lo stesso file.
+- L'immagine contiene il controllo di stato: Docker mostra "healthy" o "unhealthy" senza scrivere nulla nel compose. Un blocco `healthcheck` nel compose ha la precedenza.
 
 ### Correzioni
 - Cinejoy: il programma che esegue il codice del sito non riceve più le password di EasyProxy.
