@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import logging
 import re
 import struct
 import tempfile
@@ -12,6 +13,15 @@ from urllib.parse import urljoin, urlparse
 from .security import valid_public_url
 from .http_client import AssetFetchError, download_asset
 from .routing import RoutingOptions
+
+logger = logging.getLogger("easyproxy.dual.audio")
+
+# Pauses before asking again for a segment: some servers answer 500 now and then.
+RETRY_DELAYS = (0.3, 1.0)
+# Other servers have lost part of the film. The picture must not wait for a voice that will not come:
+# a segment that failed is not asked again for a while, and after a few of them nobody insists any more.
+FAILED_SECONDS = 60
+MAX_PATIENCE = 3
 
 _HLS_PATH_TOKEN_RE = re.compile(
     r"^(https?://[^/]+/hls/p/\d{10,13}/[^/]+/)(.*)$",
@@ -34,6 +44,12 @@ class AudioStore:
     MAX_REDIRECTS = 5
     MAX_SEGMENT_BYTES = 20 * 1024 * 1024
     MAX_CACHED_FRAGMENTS = 6
+    # Silence must use the same format as the track it precedes.
+    _ENCODERS = {
+        b"mp4a": ["aac", "-profile:a", "aac_low", "-b:a", "64k"],
+        b"ac-3": ["ac3", "-b:a", "384k"],
+        b"ec-3": ["eac3", "-b:a", "384k"],
+    }
 
     def __init__(self, root: str, proxy: str = "", max_bytes: int | None = None):
         self.default_routing = RoutingOptions(forced_proxy=proxy.strip() or None)
@@ -46,8 +62,8 @@ class AudioStore:
         self._pinned: dict[str, int] = {}
         self._active: dict[str, int] = {}
         self._prefetch_tasks: set[asyncio.Task] = set()
-        # Silent lead-in fragments keyed by (sample_rate, channels, duration_ms).
-        self._gap_cache: dict[tuple[int, int, int], bytes] = {}
+        # Silent lead-in fragments keyed by (encoder, sample_rate, channels, duration_ms).
+        self._gap_cache: dict[tuple[str, int, int, int], bytes] = {}
         self._refresher = None
 
     def set_refresher(self, callback) -> None:
@@ -278,15 +294,24 @@ class AudioStore:
         headers: dict,
         destination: Path,
         routing: RoutingOptions | None = None,
+        insist: bool = True,
     ):
-        return await download_asset(
-            url,
-            headers,
-            destination,
-            routing or self.default_routing,
-            max_redirects=self.MAX_REDIRECTS,
-            max_bytes=self.MAX_SEGMENT_BYTES,
-        )
+        for delay in (*(RETRY_DELAYS if insist else ()), None):
+            try:
+                return await download_asset(
+                    url,
+                    headers,
+                    destination,
+                    routing or self.default_routing,
+                    max_redirects=self.MAX_REDIRECTS,
+                    max_bytes=self.MAX_SEGMENT_BYTES,
+                )
+            except AssetFetchError as exc:
+                timed_out = isinstance(exc.__cause__, asyncio.TimeoutError)  # it already took long enough
+                if delay is None or timed_out or (exc.upstream_status or 500) < 500 and exc.upstream_status != 429:
+                    raise
+                logger.warning("audio from %s asked again: %s", urlparse(url).hostname, exc)
+            await asyncio.sleep(delay)
 
     @staticmethod
     def _rewrite_expired_url(url: str, fresh_master_url: str) -> str:
@@ -325,12 +350,14 @@ class AudioStore:
 
     async def _download_with_refresh(self, hid: str, metadata: dict, destination: Path, index: int | None = None):
         target_url = metadata["segs"][index] if index is not None else metadata["init"]
+        insist = len(self._tracks.get(hid, {}).get("failed", ())) < MAX_PATIENCE
         try:
             return await self._download(
                 target_url,
                 metadata.get("headers") or {},
                 destination,
                 metadata.get("routing"),
+                insist,
             )
         except AssetFetchError as exc:
             if exc.upstream_status not in {403, 410}:
@@ -343,6 +370,7 @@ class AudioStore:
                 metadata.get("headers") or {},
                 destination,
                 metadata.get("routing"),
+                insist,
             )
 
     @staticmethod
@@ -375,6 +403,26 @@ class AudioStore:
             if found:
                 return found
         return None
+
+    @classmethod
+    def at_clock(cls, init_data: bytes, fragment: bytes, clock: float) -> bytes:
+        """Fragment moved onto the clock of the video, which seldom begins at zero.
+
+        The offset says which voice goes with which picture; the clock only says
+        what time the pictures carry. Players compare times, not positions.
+        """
+        if clock <= 0:
+            return fragment
+        found = cls._find_box(init_data, [b"moov", b"trak", b"mdia", b"mdhd"])
+        position, _, header = found
+        scale = position + header + (20 if init_data[position + header] == 1 else 12)
+        timescale = struct.unpack(">I", init_data[scale:scale + 4])[0]
+        position, _, header = cls._find_box(fragment, [b"moof", b"traf", b"tfdt"])
+        size = 8 if fragment[position + header] == 1 else 4
+        start = int.from_bytes(fragment[position + header + 4:position + header + 4 + size], "big")
+        moved = bytearray(fragment)
+        cls._patch_time(moved, timescale, start / timescale + clock)
+        return bytes(moved)
 
     @classmethod
     def _patch_time(cls, fragment: bytearray, timescale: int, start_seconds: float):
@@ -416,9 +464,16 @@ class AudioStore:
             cached = (track.get("fragments") or {}).get(key)
             if cached is not None:
                 return cached
+            failed = track.setdefault("failed", {})
+            if index in failed and time.monotonic() - failed[index] < FAILED_SECONDS:
+                raise AssetFetchError("failed a moment ago")
             self._active[hid] = self._active.get(hid, 0) + 1
             try:
                 result = await self._convert(hid, index, offset, rate, track)
+                failed.pop(index, None)
+            except AssetFetchError:
+                failed[index] = time.monotonic()
+                raise
             finally:
                 remaining = self._active.get(hid, 1) - 1
                 if remaining > 0:
@@ -469,18 +524,24 @@ class AudioStore:
             command = ["ffmpeg", "-v", "error", "-allowed_extensions", "ALL", "-protocol_whitelist", "file,crypto", "-i", "input.m3u8"]
             if item["trim"] > 0.001:
                 command += ["-ss", f"{item['trim']:.6f}"]
-            command += ["-c:a", "copy", "-bsf:a", "aac_adtstoasc", "-f", "hls", "-hls_time", "99999", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4", "-hls_segment_filename", "f%d.m4s", "-hls_list_size", "0", "-y", "output.m3u8"]
-            process = await asyncio.create_subprocess_exec(*command, cwd=work, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-            try:
-                _, error = await asyncio.wait_for(process.communicate(), timeout=60)
-            except BaseException:
-                if process.returncode is None:
-                    process.kill()
-                    await process.communicate()
-                raise
+            output = ["-f", "hls", "-hls_time", "99999", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4", "-hls_segment_filename", "f%d.m4s", "-hls_list_size", "0", "-y", "output.m3u8"]
             made = work / "f0.m4s"
-            if process.returncode or not made.exists():
-                raise RuntimeError((error.decode(errors="replace") or "ffmpeg failed")[:300])
+            while True:
+                # AAC needs this filter, which refuses every other format.
+                aac = [] if track.get("not_aac") else ["-bsf:a", "aac_adtstoasc"]
+                process = await asyncio.create_subprocess_exec(*command, "-c:a", "copy", *aac, *output, cwd=work, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+                try:
+                    _, error = await asyncio.wait_for(process.communicate(), timeout=60)
+                except BaseException:
+                    if process.returncode is None:
+                        process.kill()
+                        await process.communicate()
+                    raise
+                if not process.returncode and made.exists():
+                    break
+                if not aac or b"not supported by the bitstream filter" not in error:
+                    raise RuntimeError((error.decode(errors="replace") or "ffmpeg failed")[:300])
+                track["not_aac"] = True
             init_data = (work / "init.mp4").read_bytes()
             fragment = bytearray(made.read_bytes())
             timescale = 48000
@@ -494,42 +555,73 @@ class AudioStore:
             return init_data, bytes(fragment)
 
     @classmethod
-    def _audio_format(cls, init_data: bytes) -> tuple[int, int]:
-        """Return (sample_rate, channels) from the init segment's mp4a entry."""
+    def _audio_format(cls, init_data: bytes) -> tuple[int, int, list[str]]:
+        """Return (sample_rate, channels, encoder options) from the init segment."""
         found = cls._find_box(init_data, [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stsd"])
         if found:
             position, _, header = found
             entry = position + header + 8  # skip version/flags + entry_count
-            if init_data[entry + 4:entry + 8] == b"mp4a":
+            encoder = cls._ENCODERS.get(init_data[entry + 4:entry + 8])
+            if encoder:
                 channels = struct.unpack(">H", init_data[entry + 24:entry + 26])[0]
                 sample_rate = struct.unpack(">I", init_data[entry + 32:entry + 36])[0] >> 16
                 if sample_rate and channels:
-                    return sample_rate, channels
-        return 48000, 2
+                    return sample_rate, channels, encoder
+        return 48000, 2, cls._ENCODERS[b"mp4a"]
+
+    async def init_bytes(self, hid: str, offset: float, rate: float) -> bytes:
+        """Header of the track: from its first segment, or from the next ones when that one does not open."""
+        timeline = self.timeline(self.metadata(hid), offset, rate)
+        if not timeline:
+            raise ValueError("empty audio timeline")
+        known = self._track(hid).setdefault("init_data", {})
+        if (offset, rate) not in known:
+            for item in timeline[:20]:
+                try:
+                    known[offset, rate], _ = await self.fragment_bytes(hid, item["idx"], offset, rate)
+                    break
+                except (AssetFetchError, RuntimeError) as exc:
+                    failure = exc
+                    if isinstance(exc.__cause__, asyncio.TimeoutError):
+                        raise
+            else:
+                raise failure
+        return known[offset, rate]
+
+    async def fragment_or_silence(self, hid: str, index: int, offset: float, rate: float) -> bytes:
+        """A segment of the track. One that does not open becomes silence: without it players stop the
+        film, or go on without this voice until the end."""
+        try:
+            return (await self.fragment_bytes(hid, index, offset, rate))[1]
+        except (AssetFetchError, RuntimeError, asyncio.TimeoutError) as exc:
+            item = next(entry for entry in self.timeline(self.metadata(hid), offset, rate) if entry["idx"] == index)
+            silence = bytearray(await self.gap_fragment(hid, offset, rate, item["duration"]))
+            host = urlparse(self.metadata(hid)["segs"][index]).hostname
+            logger.warning("audio part %d from %s replaced by silence: %s", index, host, exc or type(exc).__name__)
+        sample_rate, _, _ = self._audio_format(await self.init_bytes(hid, offset, rate))
+        self._patch_time(silence, sample_rate, item["start"])
+        return bytes(silence)
 
     async def gap_fragment(self, hid: str, offset: float, rate: float, duration: float) -> bytes:
-        """Silent fragment covering [0, duration) before the first shifted segment.
+        """Silent fragment covering [0, duration), for instance before the first shifted segment.
 
         Strict HLS players (AVPlayer) stall when the audio rendition's first
         media timestamp sits far after its playlist position; a leading
         silent segment keeps playlist and media timelines aligned.
         """
-        timeline = self.timeline(self.metadata(hid), offset, rate)
-        if not timeline:
-            raise ValueError("empty audio timeline")
-        init_data, _ = await self.fragment_bytes(hid, timeline[0]["idx"], offset, rate)
-        sample_rate, channels = self._audio_format(init_data)
-        key = (sample_rate, channels, int(round(duration * 1000)))
+        init_data = await self.init_bytes(hid, offset, rate)
+        sample_rate, channels, encoder = self._audio_format(init_data)
+        key = (encoder[0], sample_rate, channels, int(round(duration * 1000)))
         cached = self._gap_cache.get(key)
         if cached is not None:
             return cached
         with tempfile.TemporaryDirectory(prefix=f"dual-gap-{hid}-") as temp_dir:
             work = Path(temp_dir)
-            layout = "mono" if channels == 1 else "stereo" if channels == 2 else f"{channels}c"
+            layout = "mono" if channels == 1 else "stereo" if channels == 2 else "5.1" if channels == 6 else f"{channels}c"
             command = [
                 "ffmpeg", "-v", "error", "-f", "lavfi",
                 "-i", f"anullsrc=r={sample_rate}:cl={layout}",
-                "-t", f"{duration:.6f}", "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "64k",
+                "-t", f"{duration:.6f}", "-c:a", *encoder,
                 "-f", "hls", "-hls_time", "99999", "-hls_playlist_type", "vod",
                 "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
                 "-hls_segment_filename", "f%d.m4s", "-hls_list_size", "0", "-y", "output.m3u8",

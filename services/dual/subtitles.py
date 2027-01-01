@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import logging
 import re
 import struct
 import tempfile
@@ -26,6 +27,10 @@ from .routing import RoutingOptions
 from .security import valid_public_url
 
 
+logger = logging.getLogger("easyproxy.dual.subtitles")
+
+# In place of a file that does not open: Safari gives up the film for a single broken subtitle
+EMPTY = "WEBVTT\n\n"
 MAX_PLAYLIST_BYTES = 2 * 1024 * 1024
 MAX_SEGMENT_BYTES = 8 * 1024 * 1024
 MPEGTS_TIMESCALE = 90000
@@ -57,8 +62,19 @@ def _stamp(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}.{milliseconds:03d}"
 
 
-def shift_webvtt(text: str, offset: float, rate: float) -> str:
-    """Map every cue to the audio timeline; cues fully before 0 are dropped."""
+def on_clock(text: str, clock: float) -> str:
+    """Tie cues counted from the beginning to the clock of the video."""
+    if clock <= 0 or "X-TIMESTAMP-MAP" in text:
+        return text
+    head, separator, rest = text.partition("\n")
+    return f"{head}{separator}X-TIMESTAMP-MAP=MPEGTS:{round(clock * MPEGTS_TIMESCALE)},LOCAL:00:00:00.000\n{rest}"
+
+
+def shift_webvtt(text: str, offset: float, rate: float, clock: float = 0.0) -> str:
+    """Map every cue to the audio timeline; cues fully before 0 are dropped.
+
+    `clock` moves a mapping that is already there; `on_clock` adds a missing one.
+    """
     output: list[str] = []
     pending_id: str | None = None
     skipping = False
@@ -93,7 +109,7 @@ def shift_webvtt(text: str, offset: float, rate: float) -> str:
         if "X-TIMESTAMP-MAP" in line:
             line = _MPEGTS.sub(
                 lambda item: f"{item.group(1)}"
-                f"{max(0, round((int(item.group(2)) + offset * MPEGTS_TIMESCALE) / rate))}",
+                f"{max(0, round((int(item.group(2)) + offset * MPEGTS_TIMESCALE) / rate + clock * MPEGTS_TIMESCALE))}",
                 line,
             )
             if pending_id is not None:
@@ -236,7 +252,9 @@ class SubtitleStore:
         base_url: str = "",
         headers: dict | None = None,
         routing: RoutingOptions | None = None,
+        on_video_clock: bool = False,
     ) -> str:
+        """`on_video_clock`: a mapping in the file already speaks of the video."""
         if len(playlist) > MAX_PLAYLIST_BYTES or "#EXTINF" not in playlist:
             raise ValueError("invalid subtitle playlist")
         segments, durations, key_line = AudioStore._parse_playlist(playlist, base_url)
@@ -284,6 +302,7 @@ class SubtitleStore:
             "iv": (_IV.search(key_line) or [None, None])[1],
             "media_sequence": int(sequence.group(1)) if sequence else 0,
             "init": init_url,
+            "on_video_clock": on_video_clock,
             "language": str(language or ""),
             "name": str(name or ""),
             "headers": safe_headers,
@@ -348,6 +367,14 @@ class SubtitleStore:
                 metadata["duration"] = duration
         return metadata
 
+    async def loaded_or_empty(self, sid: str) -> dict:
+        """As `ensure_loaded`, but a file that does not open becomes a subtitle without lines."""
+        try:
+            return await self.ensure_loaded(sid)
+        except (AssetFetchError, asyncio.TimeoutError, ValueError) as exc:
+            logger.warning("subtitle '%s' left empty: %s", self.metadata(sid)["name"], exc)
+            return {**self.metadata(sid), "vtt": EMPTY, "duration": 1.0}
+
     async def _fetch(self, metadata: dict, url: str) -> bytes:
         with tempfile.TemporaryDirectory(prefix="dual-sub-") as directory:
             destination = Path(directory) / "asset"
@@ -409,15 +436,15 @@ class SubtitleStore:
             metadata["init_bytes"] = cached
         return cached
 
-    async def payload(self, sid: str, index: int, offset: float, rate: float):
-        """Return one subtitle asset already mapped onto the audio timeline."""
+    async def payload(self, sid: str, index: int, offset: float, rate: float, clock: float = 0.0):
+        """Return one subtitle asset already mapped onto the audio timeline and the clock of the video."""
         track = self._track(sid)
         metadata = track["metadata"]
         if metadata.get("external"):
             if index != 0:
                 raise ValueError("subtitle segment outside timeline")
             return (
-                str((await self.ensure_loaded(sid))["vtt"]).encode("utf-8"),
+                on_clock(str((await self.loaded_or_empty(sid))["vtt"]), clock).encode("utf-8"),
                 "text/vtt; charset=utf-8",
             )
         entry = next(
@@ -426,18 +453,25 @@ class SubtitleStore:
         )
         if entry is None:
             raise ValueError("subtitle segment outside timeline")
-        data = await self._fetch(metadata, metadata["segs"][index])
+        try:
+            data = await self._fetch(metadata, metadata["segs"][index])
+        except (AssetFetchError, asyncio.TimeoutError) as exc:
+            if metadata.get("init"):
+                raise
+            logger.warning("subtitle '%s', part %d left empty: %s", metadata["name"], index, exc)
+            return EMPTY.encode(), "text/vtt; charset=utf-8"
         if track["key"]:
             data = self._decrypt(track, index, data)
         text = as_webvtt(data)
         if text is not None:
-            return shift_webvtt(text, offset, rate).encode("utf-8"), "text/vtt; charset=utf-8"
+            moved = shift_webvtt(text, offset, rate, 0.0 if metadata["on_video_clock"] else clock)
+            return on_clock(moved, clock).encode("utf-8"), "text/vtt; charset=utf-8"
         if metadata.get("init"):
             # fMP4 (wvtt) subtitles carry their cue times in the samples, so
             # patching the fragment start is enough to move them.
             fragment = bytearray(data)
             AudioStore._patch_time(
-                fragment, self._timescale(await self.init_bytes(sid)), entry["start"]
+                fragment, self._timescale(await self.init_bytes(sid)), entry["start"] + clock
             )
             return bytes(fragment), "video/iso.segment"
         return data, "application/octet-stream"

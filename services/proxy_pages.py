@@ -706,6 +706,7 @@ class HLSProxyPagesMixin:
             "global_proxies", "transport_routes", "extractor_proxies",
             "warp_off_extractors", "proxy_off_extractors", "warp_exclude_domains_custom", "proxy_exclude_domains",
             "max_res_extractors", "max_res_mpd", "max_res_hls",
+            "dual_separate_audio",
             "enabled_extractors", "enabled_services",
             "disable_home_page",
             "dvr_enabled",

@@ -550,7 +550,7 @@ class ManifestRewriter:
         extractor_key: str = None,
         stream_key: str = None,
         max_res: bool = False,
-        dual_video_track: int = 0,
+        dual_track: str = "",
         external_subtitles: list[dict] | None = None,
     ) -> str:
         """Riscrive gli URL nei manifest HLS per passare attraverso il proxy."""
@@ -599,8 +599,8 @@ class ManifestRewriter:
                 ]
             )
 
-            if dual_video_track:
-                header_params += f"&dual_video_track={int(dual_video_track)}"
+            if dual_track:
+                header_params += f"&dual_track={dual_track}"
             if api_password:
                 header_params += f"&api_password={api_password}"
             
@@ -759,8 +759,8 @@ class ManifestRewriter:
             header_params += f"&extractor_key={urllib.parse.quote(extractor_key, safe='')}"
         if stream_key:
             header_params += f"&stream_key={urllib.parse.quote(stream_key, safe='')}"
-        if dual_video_track:
-            header_params += f"&dual_video_track={int(dual_video_track)}"
+        if dual_track:
+            header_params += f"&dual_track={dual_track}"
         if max_res:
             header_params += "&max_res=true"
 
@@ -1004,12 +1004,6 @@ class ManifestRewriter:
                 1,
             )
 
-        if "#EXT-X-ENDLIST" in text and "dual_video_track=" in text:
-            from services.dual.prefetch import register_playlist
-            register_playlist([
-                line for line in rewritten_lines
-                if "/proxy/hls/segment" in line and not line.startswith("#")
-            ])
         text = ManifestRewriter._inject_external_subtitles(
             text, proxy_base, api_password, external_subtitles
         )

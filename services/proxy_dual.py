@@ -30,7 +30,8 @@ from services.proxy_shared import (
 )
 from services.dual import service as dual_service
 from services.dual.security import resolves_publicly, valid_public_url
-from services.dual.video import video_track_id
+from services.dual.languages import language_code, rendition_language
+from services.dual.tracks import PICTURE, SOUND, Track, mp4_start, mp4_tracks, ts_start, ts_tracks
 from services.features import ExtractorDisabledError
 from utils.hls_master import attributes, is_master, master_entries
 
@@ -42,24 +43,10 @@ class DualLinksError(Exception):
         self.message = message
 
 
-_LANGUAGE_ALIASES = {
-    # Values come from the HLS master LANGUAGE/NAME attributes.
-    "eng": {
-        "en", "eng", "english", "inglese",
-        "english #2", "english 5.1 (dd+)", "english 5.1 (dd+) #2",
-    },
-    "ita": {
-        "it", "ita", "italian", "italiano", "italian 5.1 (dd+)",
-    },
-    "spa": {"es", "spa", "spanish", "spagnolo", "spanish 5.1 (dd+)"},
-    "fra": {
-        "fr", "fra", "french", "francese", "french #2",
-        "french 5.1 (dd+)", "french 5.1 (dd+) #2",
-    },
-    "deu": {"de", "deu", "ger", "german", "tedesco", "german 5.1 (dd+)"},
-    "hin": {"hi", "hin", "hindi", "hindi 5.1 (dd+)"},
-    "rus": {"ru", "rus", "russian", "russo", "russian 5.1 (dd+)"},
-}
+# Languages accepted for the chosen audio, with the code used in keys and answers.
+_AUDIO_LANGUAGES = {"de": "deu", "en": "eng", "es": "spa", "fr": "fra", "hi": "hin", "it": "ita", "ru": "rus"}
+_AUDIO_CODECS = {"mp4a", "ac-3", "ac-4", "ec-3", "opus", "vorbis", "alac", "flac"}
+_CUE = re.compile(r"\d\d:\d\d[.,]\d{3}\s*-->")
 _SAFE_HEADERS = re.compile(r"^[A-Za-z0-9-]+$")
 _DUAL_SYNC_TIMEOUT_SECONDS = 120
 # Some players give up after 15 s of silence: start streaming the master
@@ -90,10 +77,7 @@ def _dual_error_code(error: BaseException) -> str:
 
 def _normalise_language(value: Any) -> str:
     raw = str(value or "").strip().lower()
-    for canonical, aliases in _LANGUAGE_ALIASES.items():
-        if raw in aliases:
-            return canonical
-    return raw
+    return _AUDIO_LANGUAGES.get(rendition_language(raw, raw), raw)
 
 
 def _safe_headers(value: Any) -> dict[str, str]:
@@ -188,16 +172,11 @@ def _pick_subtitles(
     entries: list[dict], audio_lang: str, *, others: bool, limit: int = 12
 ) -> list[dict]:
     """Useful languages first; `others` keeps the rest too, as when none is useful."""
-    wanted = list(dict.fromkeys((*_SUBTITLE_LANGUAGES, audio_lang)))
+    wanted = list(dict.fromkeys(map(language_code, (*_SUBTITLE_LANGUAGES, audio_lang))))
 
     def rank(entry: dict) -> int:
-        code = re.split(r"[-_]", str(entry.get("language") or "").strip().lower())[0]
-        words = re.findall(r"[^\W\d_]+", str(entry.get("name") or "").lower())
-        for position, language in enumerate(wanted):
-            aliases = _LANGUAGE_ALIASES.get(language, {language})
-            if code in aliases or (words and words[0] in aliases):
-                return position
-        return len(wanted)
+        language = rendition_language(entry.get("language"), entry.get("name"))
+        return wanted.index(language) if language in wanted else len(wanted)
 
     ranked = sorted(entries, key=rank)
     useful = [entry for entry in ranked if rank(entry) < len(wanted)]
@@ -205,13 +184,15 @@ def _pick_subtitles(
 
 
 def _language_match(item: dict, wanted: str) -> bool:
-    values = {
-        str(item.get("LANGUAGE") or "").lower(),
-        str(item.get("NAME") or "").lower(),
-        str(item.get("GROUP-ID") or "").lower(),
-    }
-    aliases = _LANGUAGE_ALIASES.get(wanted, {wanted})
-    return any(value in aliases or any(alias in value for alias in aliases) for value in values)
+    return rendition_language(item.get("LANGUAGE"), item.get("NAME")) == language_code(wanted)
+
+
+def _language_attribute(language: Any, name: Any = "") -> str:
+    """LANGUAGE as the source gave it when it is a code, else the code of its name; nothing when unknown."""
+    raw = str(language or "").strip()
+    valid = language_code(raw) and re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*", raw)
+    value = raw if valid else rendition_language(raw, f"{raw} {name}")
+    return f',LANGUAGE="{value}"' if value else ""
 
 
 def _audio_quality(item: dict) -> tuple[int, int, int, int]:
@@ -426,7 +407,8 @@ class HLSProxyDualMixin:
             SELECTED_PROXY_CONTEXT.reset(selected_token)
             STRICT_PROXY_CONTEXT.reset(strict_token)
 
-    async def _fetch_dual(self, source: dict, *, binary: bool = False) -> tuple[Any, str]:
+    async def _fetch_dual(self, source: dict, *, binary: bool = False, limit: int = 0) -> tuple[Any, str]:
+        """`limit`: only the first bytes of a binary file."""
         url = str(source["url"])
         bypass_token = BYPASS_WARP_CONTEXT.set(bool(source.get("warp_off")))
         proxy_bypass_token = BYPASS_PROXIES_CONTEXT.set(bool(source.get("proxy_off")))
@@ -448,6 +430,11 @@ class HLSProxyDualMixin:
                 ) as response:
                     if response.status < 400:
                         final_url = str(response.url)
+                        if limit:
+                            try:
+                                return await response.content.readexactly(limit), final_url
+                            except asyncio.IncompleteReadError as exc:
+                                return exc.partial, final_url
                         if binary:
                             return await response.read(), final_url
                         return await response.text(), final_url
@@ -575,6 +562,7 @@ class HLSProxyDualMixin:
             "language": language,
             "name": selected.get("NAME") or "",
             "hls_language": selected.get("LANGUAGE") or "",
+            "group": selected.get("GROUP-ID") or "",
         }
 
     @staticmethod
@@ -671,7 +659,7 @@ class HLSProxyDualMixin:
         audio_lang = _normalise_language(requested_audio_lang)
         video_spec = payload.get("video") or payload.get("video_url")
         audio_spec = payload.get("audio") or payload.get("audio_url")
-        if audio_lang not in _LANGUAGE_ALIASES or not audio_spec:
+        if audio_lang not in _AUDIO_LANGUAGES.values() or not audio_spec:
             return {"cached": False, "status": None, "updated_at": None, "exact": False}
 
         media_key = str(payload.get("media_key") or payload.get("mediaKey") or "").strip()
@@ -827,14 +815,17 @@ class HLSProxyDualMixin:
         source: dict,
         entry: dict,
         token: str,
+        origin: str = "audio",
     ) -> dict | None:
-        """Register one audio-source subtitle so it can follow the audio shift."""
+        """Register one subtitle playlist, if it opens. Safari gives up the film for a single broken one."""
         label = entry.get("name") or entry.get("language") or "subtitle"
         try:
             media = dict(source, url=entry["url"], manifest="")
             playlist, playlist_base = await self._manifest(media)
             if "#EXTINF" not in playlist:
-                return None
+                if origin == "video" and _CUE.search(playlist[:4096]):  # the file itself, without a playlist
+                    return await self._register_external_subtitle(request, source, entry, token)
+                raise DualLinksError(502, "not a subtitle playlist")
             key_uri = self._audio_key(playlist)
             key_bytes = b""
             if key_uri:
@@ -852,6 +843,7 @@ class HLSProxyDualMixin:
                     "playlist": playlist,
                     "key": base64.b64encode(key_bytes).decode(),
                     "baseUrl": playlist_base,
+                    "onVideoClock": origin == "video",
                     "language": entry.get("language") or "",
                     "name": entry.get("name") or "",
                     "headers": source.get("headers") or {},
@@ -862,15 +854,15 @@ class HLSProxyDualMixin:
                 },
             )
         except (DualLinksError, dual_service.DualServiceError, asyncio.TimeoutError) as exc:
-            logger.warning("[DUAL] audio subtitle '%s' skipped: %s", label, exc)
+            logger.warning("[DUAL] subtitle '%s' skipped: %s", label, exc)
             return None
         except Exception as exc:
-            logger.warning("[DUAL] audio subtitle '%s' failed: %r", label, exc)
+            logger.warning("[DUAL] subtitle '%s' failed: %r", label, exc)
             return None
         sid = str(prepared.get("sid") or "")
         if not sid:
             return None
-        return {**entry, "source": "audio", "sid": sid}
+        return {**entry, "source": origin, "sid": sid}
 
     @staticmethod
     def _external_subtitle_entries(video: dict, known: list[dict], limit: int = 80) -> list[dict]:
@@ -984,7 +976,8 @@ class HLSProxyDualMixin:
         return body
 
     @staticmethod
-    def _audio_url_with_sync(url: str, sync: dict) -> str:
+    def _audio_url_with_sync(url: str, sync: dict, clock: float = 0.0) -> str:
+        """`clock`: time carried by the beginning of the video, in seconds."""
         parts = urllib.parse.urlsplit(str(url))
         query = dict(urllib.parse.parse_qsl(parts.query, keep_blank_values=True))
         try:
@@ -995,11 +988,11 @@ class HLSProxyDualMixin:
             rate_nano = int(round(float(sync.get("rate") or 1) * 1_000_000_000))
         except (TypeError, ValueError):
             rate_nano = 1_000_000_000
-        query.update({"o": str(offset_ms), "r": str(rate_nano)})
+        query.update({"o": str(offset_ms), "r": str(rate_nano), "c": str(round(clock * 1000))})
         return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
 
     @staticmethod
-    def _dual_video_proxy_url(request, video_url: str, video: dict, track_id: int = 0) -> str:
+    def _dual_video_proxy_url(request, video_url: str, video: dict, track: str = "") -> str:
         params = {
             "url": video_url,
             "redirect_stream": "true",
@@ -1015,8 +1008,8 @@ class HLSProxyDualMixin:
             params["proxy"] = video["forced_proxy"]
         if video.get("stream_key"):
             params["stream_key"] = video["stream_key"]
-        if track_id:
-            params["dual_video_track"] = str(track_id)
+        if track:
+            params["dual_track"] = track
         api_password = request.query.get("api_password")
         if api_password:
             params["api_password"] = api_password
@@ -1034,12 +1027,31 @@ class HLSProxyDualMixin:
         name = str(result.get("audio_name") or result["audio_lang"]).replace('"', "'")
         audio_url = str(result["audio_url"]).replace('"', "%22")
         video_url = str(result["video_url"]).replace('"', "%22")
-        codecs = str(result.get("video_codecs") or "avc1.640028,mp4a.40.2").replace('"', "")
-        lines = [
-            "#EXTM3U",
-            "#EXT-X-VERSION:7",
-            f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="dual-audio",LANGUAGE="{language}",NAME="{name}",DEFAULT=YES,AUTOSELECT=YES,URI="{audio_url}"',
-        ]
+        video_codec = str(result.get("video_codec") or "avc1.640028")
+        audio_codec = str(result.get("audio_codec") or "mp4a.40.2")
+        originals = []
+        names = {name}
+        for item in result.get("original_audio") or []:
+            label = base = str(item["name"]).replace('"', "'")
+            number = 2
+            while label in names:
+                label, number = f"{base} {number}", number + 1
+            names.add(label)
+            uri = str(item["url"]).replace('"', "%22")
+            # Without URI it is the one inside the video (RFC 8216, 4.3.4.2.1)
+            originals.append((item.get("codec") or "", _language_attribute(item["language"])
+                              + f',NAME="{label}",DEFAULT=NO,AUTOSELECT=YES' + (f',URI="{uri}"' if uri else "")))
+        # A browser without Dolby refuses a variant that declares it: a second
+        # variant, with the same video, leaves out the tracks it cannot play.
+        common = [item for item in originals if item[0].split(".")[0] in ("", "mp4a", audio_codec.split(".")[0])]
+        offers = [("dual-audio", common)]
+        if len(common) < len(originals):
+            offers.insert(0, ("dual-dolby", originals))
+        lines = ["#EXTM3U", "#EXT-X-VERSION:7"]
+        for group, tracks in offers:
+            lines.append(f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="{group}"{_language_attribute(language)},NAME="{name}",'
+                         f'DEFAULT=YES,AUTOSELECT=YES,URI="{audio_url}"')
+            lines += [f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="{group}"{text}' for _, text in tracks]
         groups: list[str] = []
         group_id = "dual-subs"
         default_used = False
@@ -1054,7 +1066,7 @@ class HLSProxyDualMixin:
                 groups.append(group_id)
             for item in items:
                 subtitle_name = str(item.get("name") or item.get("language") or group_id).replace('"', "'")
-                subtitle_language = str(item.get("language") or "").replace('"', "'")
+                language_attribute = _language_attribute(item.get("language"), item.get("name"))
                 uri = str(item["url"]).replace('"', "%22")
                 use_default = bool(item.get("default")) and not default_used
                 default_used = default_used or use_default
@@ -1062,36 +1074,86 @@ class HLSProxyDualMixin:
                 autoselect = "YES" if item.get("autoselect", True) else "NO"
                 forced = ",FORCED=YES" if item.get("forced") else ""
                 lines.append(
-                    f'#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="{group_id}",LANGUAGE="{subtitle_language}",'
+                    f'#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="{group_id}"{language_attribute},'
                     f'NAME="{subtitle_name}",DEFAULT={default},AUTOSELECT={autoselect}{forced},URI="{uri}"'
                 )
         subtitles_attr = f',SUBTITLES="{",".join(groups)}"' if groups else ""
-        lines += [
-            f'#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{resolution},CODECS="{codecs}",AUDIO="dual-audio"{subtitles_attr}',
-            video_url,
-            "",
-        ]
+        for group, tracks in offers:
+            codecs = ",".join(dict.fromkeys(filter(None, [video_codec, audio_codec, *(codec for codec, _ in tracks)])))
+            lines += [f'#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{resolution},CODECS="{codecs}",'
+                      f'AUDIO="{group}"{subtitles_attr}', video_url]
+        lines.append("")
         return "\n".join(lines)
 
     @staticmethod
-    def _video_codecs(text: str, base_url: str, video_url: str) -> str:
-        """CODECS reali della variante scelta (hls.js li usa per il SourceBuffer)."""
+    def _variant_codecs(text: str, base_url: str, matches) -> tuple[str, list[str]]:
+        """Video codec and audio codecs declared by the first variant that matches."""
+        variants, _ = _master_entries(text, base_url)
+        raw = next((item["attributes"].get("CODECS", "") for item in variants if matches(item)), "")
+        codecs = [part.strip() for part in raw.split(",") if part.strip()]
+        audio = [codec for codec in codecs if codec.split(".")[0].lower() in _AUDIO_CODECS]
+        return next((codec for codec in codecs if codec not in audio), ""), audio
+
+    @staticmethod
+    def _original_audio(
+        text: str, base_url: str, video_url: str, wanted: str, original: str, inside: list[Track] | None
+    ) -> list[dict]:
+        """Audio that comes with the video: the original language when it is known and present, else all of it.
+
+        "selector" is the track inside the video segments, for the audio that has no address of its own.
+        """
+        if language_code(original) == language_code(wanted):
+            return []
+        entries = master_entries(text.splitlines(), base_url)
+        group = next((entry.attributes.get("AUDIO") for entry in entries
+                      if entry.kind == "variant" and entry.url == video_url), None)
+        sounds = [track for track in inside or [] if track.kind == SOUND]
+        items = [
+            {"name": entry.attributes.get("NAME") or "Originale", "url": entry.url or "",
+             "language": entry.attributes.get("LANGUAGE") or "",
+             "selector": sounds[0].selector if sounds and not entry.url else ""}
+            for entry in entries if entry.kind == "media" and entry.type == "AUDIO"
+            and (not group or entry.attributes.get("GROUP-ID") == group)
+        ]
+        if not items:
+            items = [{"name": "Originale", "url": "", "language": track.language, "selector": track.selector,
+                      "codec": track.codec} for track in sounds]
+            if inside is None:  # not readable: it may well be there
+                items = [{"name": "Originale", "url": "", "language": "", "selector": ""}]
+        languages = [rendition_language(item["language"], item["name"]) for item in items]
+        kept = [item for item, language in zip(items, languages) if language != language_code(wanted)]
+        exact = [item for item, language in zip(items, languages) if language and language == language_code(original)]
+        return exact or kept
+
+    async def _video_contents(self, video: dict, video_url: str) -> tuple[list[Track] | None, float]:
+        """What the video segments carry (None when they cannot be read or separated), and the time they start from."""
+        tracks = None
+        media = dict(video, url=video_url, manifest="")
         try:
-            variants, _ = _master_entries(text, base_url)
-            for item in variants:
-                if item.get("url") != video_url:
-                    continue
-                raw = str(item["attributes"].get("CODECS", ""))
-                video = next((
-                    part.strip() for part in raw.split(",")
-                    if part.strip().split(".")[0].lower() not in
-                    {"mp4a", "ac-3", "ac-4", "ec-3", "opus", "vorbis", "alac"}
-                ), "")
-                if video:
-                    return f"{video},mp4a.40.2"
-        except (AttributeError, TypeError, ValueError):
-            pass
-        return "avc1.640028,mp4a.40.2"
+            text, base = await self._manifest(media)
+            lines = [line.strip() for line in text.splitlines()]
+            if any(line.startswith("#EXT-X-BYTERANGE") or "BYTERANGE=" in line
+                   or line.startswith("#EXT-X-KEY:") and "METHOD=NONE" not in line for line in lines):
+                return None, 0.0
+            header = next((re.search(r'URI="([^"]+)"', line) for line in lines if line.startswith("#EXT-X-MAP:")), None)
+            first = next((line for line in lines if line and line[0] != "#"), "")
+
+            async def read(address: str, limit: int = 0) -> bytes:
+                url = ManifestRewriter._inherit_query_if_missing(
+                    urljoin(base, address), urllib.parse.urlparse(base).query
+                )
+                return (await self._fetch_dual(dict(media, url=url), binary=True, limit=limit))[0]
+
+            if not header:
+                start = await read(first, 64 * 1024)
+                tracks = ts_tracks(start)
+                return tracks, ts_start(start)
+            init, start = await asyncio.gather(read(header[1]), read(first, 64 * 1024))
+            tracks = mp4_tracks(init)
+            return tracks, mp4_start(init, start)
+        except (DualLinksError, ValueError, IndexError, ArithmeticError) as exc:
+            logger.warning("[DUAL] video %s: %s", "start time unknown" if tracks else "left as it is, tracks unknown", exc)
+            return tracks, 0.0
 
     async def _build_dual_result(self, request, body: dict) -> dict:
         requested_audio_lang = str(
@@ -1105,7 +1167,7 @@ class HLSProxyDualMixin:
             or str(bypass_audio_language).strip().lower() in {"1", "true", "yes", "on"}
         )
         audio_lang = _normalise_language(requested_audio_lang)
-        if audio_lang not in _LANGUAGE_ALIASES:
+        if audio_lang not in _AUDIO_LANGUAGES.values():
             raise DualLinksError(400, "audio_lang is required; use a standard language code such as ita or eng")
 
         video_spec = body.get("video") or body.get("video_url")
@@ -1162,16 +1224,12 @@ class HLSProxyDualMixin:
             bypass_audio_language,
         )
         mark("pick_streams")
-        # Video-source subtitles stay on the original video timeline, so the
-        # plain proxy is enough. Audio-source subtitles follow the shifted
-        # audio and are registered below.
+        # Video-source subtitles stay on the original video timeline,
+        # audio-source ones follow the shifted audio. Both are registered below.
         video_subtitle_entries = _pick_subtitles(
             _subtitle_entries(video_text, video_base), audio_lang, others=True
         )
         video_subtitle_urls = {entry["url"] for entry in video_subtitle_entries}
-        video_external_entries = self._external_subtitle_entries(
-            video, video_subtitle_entries
-        )
         audio_subtitle_entries = _pick_subtitles([
             entry for entry in _subtitle_entries(audio_text, audio_base)
             if entry["url"] not in video_subtitle_urls
@@ -1272,22 +1330,26 @@ class HLSProxyDualMixin:
         # source, so it runs while the (slow) sync is still working. The audio
         # comes first and a few requests at a time: a crowded source answers 503.
         subtitle_slots = asyncio.Semaphore(_SUBTITLE_REQUESTS)
+        video_subtitle_slots = asyncio.Semaphore(_SUBTITLE_REQUESTS)
 
         async def _register_after_audio(entry: dict, session_token: str) -> dict | None:
             await asyncio.wait({prepared_task})
             async with subtitle_slots:
                 return await self._register_dual_subtitle(request, audio, entry, session_token)
 
+        async def _register_from_video(entry: dict, session_token: str) -> dict | None:
+            async with video_subtitle_slots:
+                return await self._register_dual_subtitle(request, video, entry, session_token, origin="video")
+
         subtitle_tasks = [
             asyncio.create_task(_register_after_audio(entry, token))
             for entry in audio_subtitle_entries
         ]
         subtitle_tasks += [
-            asyncio.create_task(
-                self._register_external_subtitle(request, video, entry, token)
-            )
-            for entry in video_external_entries
+            asyncio.create_task(_register_from_video(entry, token))
+            for entry in video_subtitle_entries
         ]
+        tracks_task = asyncio.create_task(self._video_contents(video, video_url))
 
         audio_hid = ""
         synced = cached_sync
@@ -1383,29 +1445,27 @@ class HLSProxyDualMixin:
             prepared_subtitles = await asyncio.gather(*subtitle_tasks)
             mark("subtitles")
         except BaseException:
-            for t in subtitle_tasks:
+            pending = [*subtitle_tasks, tracks_task]
+            for t in pending:
                 t.cancel()
-            await asyncio.gather(*subtitle_tasks, return_exceptions=True)
+            await asyncio.gather(*pending, return_exceptions=True)
             raise
         finally:
             _unpin_all()
-        subtitle_items = [
-            {
-                **entry,
-                "source": "video",
-                "url": self._dual_video_proxy_url(request, entry["url"], video),
-            }
-            for entry in video_subtitle_entries
-        ]
-        for prepared_subtitle in prepared_subtitles:
-            if not prepared_subtitle:
-                continue
-            url = dual_service._subtitle_url(
-                request, prepared_subtitle["sid"], token
-            )
-            if prepared_subtitle["source"] == "audio":
-                url = self._audio_url_with_sync(url, synced)
-            subtitle_items.append({**prepared_subtitle, "url": url})
+        inside, clock = await tracks_task
+        # Where the video was measured with its own start, the offset already has it
+        clock = max(0.0, clock - float(synced.get("video_start_time") or 0))
+        prepared_subtitles = [item for item in prepared_subtitles if item]
+        # Separate files cover the languages that the playlists really have not
+        for entry in self._external_subtitle_entries(
+            video, [item for item in prepared_subtitles if item["source"] == "video"]
+        ):
+            prepared_subtitles.append(await self._register_external_subtitle(request, video, entry, token))
+        subtitle_items = []
+        for item in filter(None, prepared_subtitles):
+            url = dual_service._subtitle_url(request, item["sid"], token)
+            url = self._audio_url_with_sync(url, synced if item["source"] == "audio" else {}, clock)
+            subtitle_items.append({**item, "url": url})
         result = {
             "status": status,
             "audio_lang": audio_lang,
@@ -1419,39 +1479,34 @@ class HLSProxyDualMixin:
                 if synced.get("reference_matches_video", True)
                 else ""
             ),
-            "audio_url": self._audio_url_with_sync(str(prepared.get("url") or ""), synced),
+            "audio_url": self._audio_url_with_sync(str(prepared.get("url") or ""), synced, clock),
             "audio_hid": audio_hid,
             "sync": synced,
-            "video_codecs": self._video_codecs(video_text, video_base, video_url),
         }
         if bridge_used:
             result["sync_bridge"] = "eng"
-        # Discover the actual video ID; do not assume that video is track 1.
-        video_media = dict(video, url=video_url, manifest="")
-        media_text, media_base = await self._manifest(video_media)
-        map_line = next((line for line in media_text.splitlines() if line.startswith("#EXT-X-MAP:")), "")
-        map_uri = re.search(r'URI="([^"]+)"', map_line)
-        track_id = 0
-        if map_uri:
-            init_url = ManifestRewriter._inherit_query_if_missing(
-                urljoin(media_base, map_uri.group(1)), urllib.parse.urlparse(media_base).query
-            )
-            init_source = dict(video_media, url=init_url)
-            byte_range = re.search(r'BYTERANGE="(\d+)(?:@(\d+))?"', map_line)
-            if byte_range:
-                length = int(byte_range.group(1))
-                start = int(byte_range.group(2) or 0)
-                init_source["headers"] = dict(video_media.get("headers") or {})
-                init_source["headers"]["Range"] = f"bytes={start}-{start + length - 1}"
-            init_bytes, _ = await self._fetch_dual(init_source, binary=True)
-            if byte_range and len(init_bytes) != length:
-                # Some origins ignore Range and return the complete object.
-                init_bytes = init_bytes[start:start + length]
-            try:
-                track_id = video_track_id(init_bytes)
-            except ValueError as exc:
-                raise DualLinksError(502, str(exc)) from exc
-        result["video_url"] = self._dual_video_proxy_url(request, video_url, video, track_id)
+        # Picture and sound of the video reach the player apart: see services/dual/tracks.py
+        if not config_store.get("dual_separate_audio", True):
+            inside = [track._replace(selector="") for track in inside] if inside else inside
+        picture = next((track.selector for track in inside or [] if track.kind == PICTURE), "")
+        muxed = bool(picture) and any(track.kind == SOUND for track in inside or [])
+        original_lang = str(body.get("original_lang") or "").strip()
+        video_codec, original_codecs = self._variant_codecs(
+            video_text, video_base, lambda item: item["url"] == video_url
+        )
+        _, audio_codecs = self._variant_codecs(
+            audio_text, audio_base,
+            lambda item: audio_meta.get("group") and item["attributes"].get("AUDIO") == audio_meta["group"],
+        )
+        result["original_audio"] = [
+            {"codec": original_codecs[0] if len(original_codecs) == 1 else "", **item,
+             "url": self._dual_video_proxy_url(request, item["url"] or video_url, video, item["selector"])
+             if item["url"] or item["selector"] else ""}
+            for item in self._original_audio(video_text, video_base, video_url, audio_lang, original_lang, inside)
+        ]
+        result["video_codec"] = video_codec
+        result["audio_codec"] = audio_codecs[0] if len(audio_codecs) == 1 else ""
+        result["video_url"] = self._dual_video_proxy_url(request, video_url, video, picture if muxed else "")
         result["m3u8"] = self._dual_master(result)
         mark("master")
         logger.info(

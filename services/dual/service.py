@@ -23,7 +23,6 @@ from .routing import as_payload, from_values
 from .security import SessionManager, request_token, resolves_publicly
 from .subtitles import SubtitleStore
 from .sync import SyncEngine
-from . import prefetch as prefetch_cache
 import config as _config_mod
 from config import check_password
 
@@ -132,7 +131,7 @@ def _subtitle_url(request: web.Request, sid: str, token: str) -> str:
 
 
 def _asset_query(request: web.Request, offset_ms: int, rate_nano: int, token: str) -> str:
-    values = {"o": offset_ms, "r": rate_nano, "t": token}
+    values = {"o": offset_ms, "r": rate_nano, "c": _query_int(request, "c", 0), "t": token}
     api_password = _effective_api_password(request)
     if api_password:
         values["api_password"] = api_password
@@ -315,6 +314,8 @@ async def audio_gap(request: web.Request) -> web.Response:
         if not timeline or float(timeline[0]["start"]) <= AUDIO_GAP_MIN_SECONDS:
             raise ValueError("no audio lead-in gap")
         data = await audio.gap_fragment(hid, offset, rate, float(timeline[0]["start"]))
+        init_data = await audio.init_bytes(hid, offset, rate)
+        data = audio.at_clock(init_data, data, _query_int(request, "c", 0) / 1000.0)
         return _audio_response(data, "video/iso.segment")
     except FileNotFoundError as exc:
         raise DualServiceError(410, "audio session expired") from exc
@@ -338,11 +339,7 @@ async def audio_init(request: web.Request) -> web.Response:
     offset_ms = _query_int(request, "o", 0)
     rate_nano = _query_int(request, "r", 1_000_000_000)
     try:
-        metadata = audio.metadata(hid)
-        timeline = audio.timeline(metadata, offset_ms / 1000.0, rate_nano / 1_000_000_000)
-        if not timeline:
-            raise ValueError("empty audio timeline")
-        init_data, _ = await audio.fragment_bytes(hid, timeline[0]["idx"], offset_ms / 1000.0, rate_nano / 1_000_000_000)
+        init_data = await audio.init_bytes(hid, offset_ms / 1000.0, rate_nano / 1_000_000_000)
         return _audio_response(init_data, "video/mp4")
     except FileNotFoundError as exc:
         raise DualServiceError(410, "audio session expired") from exc
@@ -367,9 +364,11 @@ async def audio_segment(request: web.Request) -> web.Response:
     offset_ms = _query_int(request, "o", 0)
     rate_nano = _query_int(request, "r", 1_000_000_000)
     try:
-        _, fragment_data = await audio.fragment_bytes(hid, index, offset_ms / 1000.0, rate_nano / 1_000_000_000)
-        # Keep the next fragments warm so playback never waits for ffmpeg.
+        # Keep the next fragments warm so playback never waits for ffmpeg, nor for a server that fails.
         audio.prefetch(hid, [index + 1, index + 2, index + 3], offset_ms / 1000.0, rate_nano / 1_000_000_000)
+        fragment_data = await audio.fragment_or_silence(hid, index, offset_ms / 1000.0, rate_nano / 1_000_000_000)
+        init_data = await audio.init_bytes(hid, offset_ms / 1000.0, rate_nano / 1_000_000_000)
+        fragment_data = audio.at_clock(init_data, fragment_data, _query_int(request, "c", 0) / 1000.0)
         return _audio_response(fragment_data, "video/iso.segment")
     except FileNotFoundError as exc:
         raise DualServiceError(410, "audio session expired") from exc
@@ -402,6 +401,7 @@ async def prepare_subtitle_data(body: dict, request: web.Request) -> dict:
             base_url=str(body.get("baseUrl") or ""),
             headers=body.get("headers") if isinstance(body.get("headers"), dict) else {},
             routing=routing,
+            on_video_clock=bool(body.get("onVideoClock")),
         )
         metadata = subtitles.metadata(sid)
         for url in (metadata["segs"][0], metadata["segs"][-1]):
@@ -451,7 +451,7 @@ async def subtitle_playlist(request: web.Request) -> web.Response:
     try:
         metadata = subtitles.metadata(sid)
         if metadata.get("external"):
-            metadata = await subtitles.ensure_loaded(sid)
+            metadata = await subtitles.loaded_or_empty(sid)
         offset, rate = offset_ms / 1000.0, rate_nano / 1_000_000_000
         timeline = subtitles.timeline(metadata, offset, rate)
         if not timeline:
@@ -519,7 +519,7 @@ async def subtitle_segment(request: web.Request) -> web.Response:
     rate_nano = _query_int(request, "r", 1_000_000_000)
     try:
         data, media_type = await subtitles.payload(
-            sid, index, offset_ms / 1000.0, rate_nano / 1_000_000_000
+            sid, index, offset_ms / 1000.0, rate_nano / 1_000_000_000, _query_int(request, "c", 0) / 1000.0
         )
         return _audio_response(data, media_type)
     except FileNotFoundError as exc:
@@ -579,7 +579,6 @@ async def _cleanup_loop(app: web.Application) -> None:
             sessions.cleanup()
             audio.cleanup_idle()
             subtitles.cleanup_idle()
-            prefetch_cache.evict()
     except asyncio.CancelledError:
         raise
 
@@ -651,7 +650,6 @@ def memory_stats() -> dict:
         "subtitle_tracks": len(getattr(subtitles, "_tracks", {})) if subtitles is not None else 0,
         "audio_cache": "memory_only",
         "offset_cache": "mongodb_shared",
-        "prefetch": prefetch_cache.stats(),
     }
 
 
