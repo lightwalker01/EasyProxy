@@ -1,0 +1,52 @@
+# Banco di prova della riproduzione DUAL (tests/playback): filmati finti, EasyProxy vero, player veri.
+# Non pubblica nulla. Chrome, VLC e mpv su Linux; Safari su un Mac.
+
+name: Riproduzione
+
+on:
+  push:
+    branches: ['claude/**', 'feat/**', 'fix/**']
+    paths: ['services/**', 'tests/playback/**', '.github/workflows/playback.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playback-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLAYBACK_WORK: ${{ github.workspace }}/.playback
+
+jobs:
+  safari:
+    name: Safari
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Strumenti
+        run: |
+          brew install --quiet ffmpeg switchaudio-osx
+          brew install --quiet --cask blackhole-2ch || true
+          sudo killall coreaudiod || true
+          sleep 3
+          SwitchAudioSource -a || true
+          SwitchAudioSource -s "BlackHole 2ch" || true
+          system_profiler SPAudioDataType || true
+          sudo safaridriver --enable
+          pip install --require-hashes -r requirements.txt
+          pip install pytest==9.2.0
+      - name: Il registratore sente il Mac?
+        run: |
+          ffmpeg -v error -y -f lavfi -i sine=1200:d=6 prova.wav
+          afplay prova.wav & sleep 1
+          perl -e 'alarm 20; exec @ARGV' ffmpeg -hide_banner -y -f avfoundation -i ":BlackHole 2ch" -t 3 -af volumedetect -f wav ascolto.wav 2>&1 | tail -20 || true
+      - name: Prove
+        run: python -m pytest -q -s tests/playback/test_players.py -k "inception or friends or fmp4-separate" || true
+        env:
+          PLAYERS: safari-native,safari-stremio

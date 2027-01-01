@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- Pagina guidata da players.py. Il pulsante serve ai browser che vogliono un tocco prima di far partire l'audio. -->
+<meta charset="utf-8">
+<button id="go" style="font-size:40px">Avvia</button>
+<video id="v" width="320" playsinline crossorigin="anonymous"></video>
+<script>
+const v = document.getElementById('v'), query = new URLSearchParams(location.search);
+const errors = [], heard = [], voices = JSON.parse(query.get('voices'));
+let hls;
+
+// Ogni 50 ms: quale tono si sente. [istante, voci]
+function listen() {
+  const context = new AudioContext(), analyser = context.createAnalyser();
+  analyser.fftSize = 4096; analyser.smoothingTimeConstant = 0;
+  context.createMediaElementSource(v).connect(analyser); analyser.connect(context.destination);
+  const data = new Float32Array(analyser.frequencyBinCount);
+  setInterval(() => {
+    analyser.getFloatFrequencyData(data);
+    const level = (f) => data[Math.round(f * analyser.fftSize / context.sampleRate)];
+    heard.push([Date.now() / 1000, Object.keys(voices).filter((name) => level(voices[name]) > -60).join('+')]);
+  }, 50);
+  return context.resume();
+}
+
+// Le stesse impostazioni del lettore di Stremio (stremio-video 0.5.0, HTMLVideo/hlsConfig.js)
+const STREMIO = {
+  enableWorker: true, lowLatencyMode: false, backBufferLength: 30, maxBufferLength: 50, maxMaxBufferLength: 80,
+  maxFragLookUpTolerance: 0, maxBufferHole: 0, appendErrorMaxRetry: 20, nudgeMaxRetry: 20,
+  manifestLoadingTimeOut: 30000, manifestLoadingMaxRetry: 10,
+  fragLoadPolicy: { default: { maxTimeToFirstByteMs: 10000, maxLoadTimeMs: 120000,
+    timeoutRetry: { maxNumRetry: 20, retryDelayMs: 0, maxRetryDelayMs: 15 },
+    errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 15 } } },
+};
+
+document.getElementById('go').onclick = () => {
+  const url = query.get('url'), resume = +query.get('resume');
+  v.onerror = () => errors.push(`video: ${v.error.message || v.error.code}`);
+  listen();
+  if (window.Hls) {
+    hls = new Hls({ ...(query.get('engine') === 'stremio' ? STREMIO : {}), startPosition: resume || -1 });
+    hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) errors.push(`${data.details}: ${data.error?.message ?? ''}`); });
+    hls.on(Hls.Events.MANIFEST_LOADING, () => { hls.subtitleTrack = -1; });
+    hls.loadSource(url); hls.attachMedia(v);
+  } else {
+    if (resume) v.addEventListener('loadedmetadata', () => { v.currentTime = resume; }, { once: true });
+    v.src = url;
+  }
+  v.play().catch((error) => { if (error.name !== 'AbortError') errors.push(`play: ${error.message}`); });
+};
+
+const list = () => (hls ? hls.audioTracks : [...(v.audioTracks ?? [])]);
+window.bench = {
+  state: () => ({ errors, heard, now: Date.now() / 1000, time: v.currentTime, width: v.videoWidth, paused: v.paused,
+    tracks: list().map((track) => hls ? track.name : track.label),
+    chosen: hls ? hls.audioTrack : list().findIndex((track) => track.enabled) }),
+  choose(index) {
+    if (hls) hls.audioTrack = index;
+    else list().forEach((track, n) => { track.enabled = n === index; });
+  },
+  seek(time) { v.currentTime = time; },
+};
+</script>
