@@ -36,10 +36,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: 'V1', mode: 'v1' }
-          - { name: 'V2', mode: 'v2' }
-          - { name: 'V3', mode: 'v3' }
-          - { name: 'com''era', mode: '' }
+          - { name: 'ripresa A' }
+          - { name: 'ripresa B' }
+          - { name: 'ripresa C' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -58,9 +57,4 @@ jobs:
           defaults write -g AppleLocale it_IT
           sudo safaridriver --enable
       - name: Prove
-        run: |
-          prova() { python -u -m pytest -q -s --tb=short tests/playback/test_sonda.py | grep -E "SONDA|NOTA|Error|passed|failed" || true; }
-          SONDA='stremio|inception|no|24' prova
-          SONDA='native|inception|no|2' prova
-        env:
-          SONDA_MASTER: ${{ matrix.mode }}
+        run: RIPRESA=12 python -u -m pytest -q -s --tb=short tests/playback/test_rescue.py
