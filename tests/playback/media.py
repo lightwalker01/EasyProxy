@@ -42,7 +42,7 @@ class Media:
     def _picture(self) -> pathlib.Path:
         return self._once("picture", lambda out: ffmpeg(
             "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=24:d={SECONDS},drawbox=color=white:t=fill:enable='{MARK}'", "-c:v", "libx264", "-preset", "veryfast",
-            "-pix_fmt", "yuv420p", "-g", 96, "-keyint_min", 96, "-sc_threshold", 0, out / "v.mp4")) / "v.mp4"
+            "-pix_fmt", "yuv420p", *(["-bf", 0] if os.environ.get("SONDA_BF0") else []), "-g", 96, "-keyint_min", 96, "-sc_threshold", 0, out / "v.mp4")) / "v.mp4"
 
     def reference(self) -> pathlib.Path:
         """Un solo file con immagini e voce italiana: il sincrono giusto, per tarare la misura."""

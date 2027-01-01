@@ -18,9 +18,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: 'stremio senza scheda', players: 'safari-stremio', audio: 'no' }
-          - { name: 'stremio con scheda', players: 'safari-stremio', audio: 'si' }
-          - { name: 'interno', players: 'safari-native', audio: 'no' }
+          - { name: 'avvio A', kind: 'avvio' }
+          - { name: 'avvio B', kind: 'avvio' }
+          - { name: 'avvio da zero', kind: 'zero' }
+          - { name: 'lingua', kind: 'lingua' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -33,16 +34,17 @@ jobs:
           mkdir "$RUNNER_TEMP/bin"
           ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/bin/ffmpeg"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          if [ "${{ matrix.audio }}" = si ]; then
-            brew install --quiet --cask blackhole-2ch || true
-            brew install --quiet switchaudio-osx || true
-            sudo killall coreaudiod || true
-            sleep 3; SwitchAudioSource -a; SwitchAudioSource -s "BlackHole 2ch" || true
-          fi
-          system_profiler SPAudioDataType || true
           sudo safaridriver --enable
       - name: Prove
         run: |
-          for n in 1 2 3; do python -u -m pytest -q -s --tb=line tests/playback/test_players.py -k "plays and (fmp4-silent or inception or original-italian or friends)" | grep -v "^$" || true; done
-        env:
-          PLAYERS: ${{ matrix.players }}
+          prova() { python -u -m pytest -q -s --tb=short tests/playback/test_sonda.py | grep -E "SONDA|NOTA|Error|passed|failed" || true; }
+          case ${{ matrix.kind }} in
+            avvio) SONDA='stremio|inception,fmp4-silent|si,no|6' prova ;;
+            zero) SONDA_BF0=1 SONDA='stremio|inception,fmp4-silent|si,no|6' prova ;;
+            lingua)
+              export SONDA='native|inception,friends,fmp4-separate|no|2'
+              for m in "" auto senza-lingua; do SONDA_NOTE="Mac inglese [$m]" SONDA_MASTER=$m prova; done
+              defaults write -g AppleLanguages -array it-IT en-US; defaults write -g AppleLocale it_IT
+              killall Safari cfprefsd || true
+              for m in "" auto; do SONDA_NOTE="Mac italiano [$m]" SONDA_MASTER=$m prova; done ;;
+          esac

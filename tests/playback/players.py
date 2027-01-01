@@ -119,8 +119,8 @@ class Browser:
     def __init__(self, driver: Driver, site: Site, engine: str):
         self.driver, self.site, self.engine = driver, site, engine
 
-    def open(self, url: str, resume: float = 0):
-        query = urllib.parse.urlencode({"url": url, "engine": self.engine, "resume": resume, "voices": json.dumps(VOICES)})
+    def open(self, url: str, resume: float = 0, sound: str = "si"):
+        query = urllib.parse.urlencode({"sound": sound, "url": url, "engine": self.engine, "resume": resume, "voices": json.dumps(VOICES)})
         self.driver.call("POST", "/url", {"url": f"{self.site.url}/?{query}"})
         if self.engine != "native":
             self.driver.call("POST", "/execute/async", {"args": [f"/{self.engine}.js"], "script": """
