@@ -6,7 +6,7 @@
 <script>
 const v = document.getElementById('v'), query = new URLSearchParams(location.search);
 const errors = [], heard = [], voices = JSON.parse(query.get('voices'));
-let hls; const notes = [];
+let hls;
 
 // Ogni 50 ms: quale tono si sente. [istante, voci]
 function listen() {
@@ -62,8 +62,7 @@ document.getElementById('go').onclick = () => {
   v.onerror = () => errors.push(`video: ${v.error.message || v.error.code}`);
   if (query.get('listen')) listen();
   if (window.Hls) {
-    hls = new Hls({ ...(query.get('engine') === 'stremio' ? STREMIO : {}), startPosition: resume || -1,
-      debug: Object.fromEntries(['trace', 'debug', 'log', 'info', 'warn', 'error'].map((kind) => [kind, (...text) => notes.push(`${(performance.now() / 1000).toFixed(2)} @${v.currentTime.toFixed(3)} ${text.join(' ')}`)])) });
+    hls = new Hls({ ...(query.get('engine') === 'stremio' ? STREMIO : {}), startPosition: resume || -1 });
     hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) errors.push(`${data.details}: ${data.error?.message ?? ''}`); });
     hls.on(Hls.Events.MANIFEST_LOADING, () => { hls.subtitleTrack = -1; });
     hls.loadSource(url); hls.attachMedia(v);
@@ -76,8 +75,7 @@ document.getElementById('go').onclick = () => {
 
 const list = () => (hls ? hls.audioTracks : [...(v.audioTracks ?? [])]);
 window.bench = {
-  notes: () => notes,
-  state: () => ({ errors, heard, white, silent, now: Date.now() / 1000, time: v.currentTime, detail: [...Array(v.buffered.length).keys()].map((n) => `${v.buffered.start(n).toFixed(3)}-${v.buffered.end(n).toFixed(1)}`).join(), width: v.videoWidth, paused: v.paused,
+  state: () => ({ errors, heard, white, silent, now: Date.now() / 1000, time: v.currentTime, width: v.videoWidth, paused: v.paused,
     tracks: list().map((track) => hls ? track.name : track.label),
     chosen: hls ? hls.audioTrack : list().findIndex((track) => track.enabled) }),
   choose(index) {
@@ -85,5 +83,6 @@ window.bench = {
     else list().forEach((track, n) => { track.enabled = n === index; });
   },
   seek(time) { v.currentTime = time; },
+  again() { v.pause(); setTimeout(() => v.play(), 500); },
 };
 </script>

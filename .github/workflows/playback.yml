@@ -27,6 +27,34 @@ env:
   PLAYBACK_WORK: ${{ github.workspace }}/.playback
 
 jobs:
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'Playlist, VLC e mpv', players: 'vlc,mpv', tests: 'tests/playback' }
+          - { name: 'Chrome, hls.js di Stremio', players: 'chrome-stremio', tests: 'tests/playback/test_players.py' }
+          - { name: 'Chrome, hls.js recente', players: 'chrome-hlsjs', tests: 'tests/playback/test_players.py' }
+          - { name: 'Chrome, lettore interno', players: 'chrome-native', tests: 'tests/playback/test_players.py' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12' # come l'immagine base del Dockerfile
+      - name: Strumenti
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends ffmpeg vlc-bin vlc-plugin-base mpv
+          pip install -q --retries 10 --require-hashes -r requirements.txt
+          pip install -q --retries 10 pytest==9.2.0
+      - name: Prove
+        run: python -m pytest -q -rA --tb=short ${{ matrix.tests }}
+        env:
+          PLAYERS: ${{ matrix.players }}
+
   safari:
     name: Safari, ${{ matrix.name }}
     # Intel: qui i Mac con processore Apple restano in coda anche per ore, e la versione di Safari è la stessa
@@ -36,9 +64,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: 'ripresa A' }
-          - { name: 'ripresa B' }
-          - { name: 'ripresa C' }
+          - { name: 'lettore interno', players: 'safari-native' }
+          - { name: 'hls.js di Stremio', players: 'safari-stremio' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -57,4 +84,6 @@ jobs:
           defaults write -g AppleLocale it_IT
           sudo safaridriver --enable
       - name: Prove
-        run: RIPRESA=12 python -u -m pytest -q -s --tb=short tests/playback/test_rescue.py
+        run: python -m pytest -q -rA --tb=short tests/playback/test_players.py
+        env:
+          PLAYERS: ${{ matrix.players }}

@@ -97,26 +97,36 @@ class Listener:
 
 
 class Watcher:
-    """Safari: la pagina non riesce a sentire, quindi si guarda che il film avanzi e quale traccia è attiva."""
+    """Safari: la pagina non riesce a sentire, quindi si guarda che il film avanzi e quale traccia è attiva.
 
-    def __init__(self, browser):
-        self.browser = browser
+    Con hls.js l'avvio può restare fermo sulla prima immagine: è un difetto di Safari (hls.js, segnalazione 8177).
+    Si fa come farebbe una persona, pausa e play, e il film deve ripartire.
+    """
 
-    def advances(self, name: str | None, beyond: float, patience: float = 20) -> dict:
-        """Entro `patience` secondi il film supera `beyond` con la traccia `name` (None: una qualsiasi)."""
-        limit = time.time() + patience
+    def __init__(self, browser, name: str):
+        self.browser, self.name = browser, name
+
+    def advances(self, track: str, beyond: float, patience: float = 30):
+        """Entro `patience` secondi il film supera `beyond` con la traccia `track`."""
+        begin, last, moved = time.time(), None, time.time()
         while True:
             state = self.browser.state()
             active = state["tracks"][state["chosen"]] if 0 <= state["chosen"] < len(state["tracks"]) else None
             assert not state["errors"], state["errors"]
-            if state["time"] > beyond and state["width"] and name in (None, active):
+            if state["time"] > beyond and state["width"] and track == active:
                 return state
-            assert time.time() < limit, f"a {state['time']:.1f} s, attiva {active} di {state['tracks']}"
+            assert time.time() - begin < patience, f"a {state['time']:.1f} s, attiva {active} di {state['tracks']}"
+            if state["time"] != last:
+                last, moved = state["time"], time.time()
+            elif self.browser.engine != "native" and state["time"] and time.time() - moved > 8:
+                print(f"FERMO {self.name} a {last:.1f} s: pausa e play")
+                self.browser.again()
+                moved = time.time()
             time.sleep(0.25)
 
 
 def watch(browser, url: str, case, dolby: bool):
-    watcher = Watcher(browser)
+    watcher = Watcher(browser, case.name)
     try:
         browser.open(url, case.resume)
         state = watcher.advances("Italian", case.resume + 3, 60)  # il primo avvio su un Mac virtuale è lento
@@ -164,18 +174,6 @@ def test_plays(case, player, proxy, request):
             listener.becomes("ita")
     finally:
         browser.close()
-
-
-@pytest.mark.parametrize("name", ["inception", "fmp4-silent"])
-@pytest.mark.parametrize("player", [player for player in CHOSEN if player.startswith("safari")])
-def test_starts(name, player, proxy, site, drivers):
-    """Il film parte sempre, non solo qualche volta. Un avvio su quattro restava fermo sulla prima immagine."""
-    browser = players.Browser(drivers("safari"), site, player.split("-")[1])
-    case = next(case for case in CASES if case.name == name)
-    for turn in range(12):
-        browser.open(proxy.link(case))
-        Watcher(browser).advances(None, 2, 60 if not turn else 12)
-    browser.close()
 
 
 def drift(browser, url: str) -> float:

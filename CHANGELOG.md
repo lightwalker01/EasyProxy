@@ -19,6 +19,7 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 - Le lingue si riconoscono per intero: "French" non passa più per inglese, né "British English" per italiano.
 
 ### Note
+- In Stremio Web su Safari l'avvio può restare fermo sulla prima immagine: basta pausa e play. È un difetto di Safari con hls.js.
 - Scegliendo l'audio originale contenuto nel video, i pezzi si scaricano due volte dalla fonte.
 - Banco di prova con player veri in `tests/playback`, con i risultati.
 

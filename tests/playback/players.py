@@ -142,6 +142,10 @@ class Browser:
     def seek(self, seconds: float):
         self.driver.script("bench.seek(arguments[0])", seconds)
 
+    def again(self):
+        """Pausa e play."""
+        self.driver.script("bench.again()")
+
     def close(self):
         self.driver.call("POST", "/url", {"url": "about:blank"})
 

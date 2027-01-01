@@ -31,6 +31,8 @@ PLAYBACK_EASYPROXY=/percorso/copia python -m pytest tests/playback
 - `CHROME` e `CHROMEWEBDRIVER` indicano un Chrome diverso da quello di sistema.
 - Con `pytest-xdist`, `-n 4` le fa girare insieme. Le prove del sincrono vogliono al massimo `-n 2`.
 
+In Safari la pagina non riesce ad ascoltare: si controlla che il film avanzi e quale traccia è attiva. Il Mac va messo in italiano, perché Safari sceglie la traccia nella lingua del dispositivo.
+
 Su GitHub girano da sole a ogni modifica di `services/` (workflow "Riproduzione"), che non pubblica nulla.
 
 ## Cosa si controlla
@@ -85,6 +87,28 @@ Negativo = in anticipo sulle immagini. Precisione circa 20 ms: la stessa prova r
 
 Millisecondi. Le colonne "dopo" vengono dal controllo su GitHub.
 
+### Safari con hls.js: l'avvio che resta fermo
+
+È il caso di Stremio Web su iPad. Ogni tanto il film resta sulla prima immagine, senza errori. **Basta pausa e play, o scorrere.** Non si riprende da solo.
+
+La causa è un difetto di Safari, noto a hls.js ([segnalazione 8177](https://github.com/video-dev/hls.js/issues/8177), correzione prevista nella 1.7.6; Stremio Web usa la 1.5.4). Se il video comincia poco dopo lo zero, hls.js salta in avanti prima che il film parta, e Safari a volte si ferma. Non dipende da DUAL: molti fMP4 cominciano a 0,083 s. Con il lettore interno di Safari non succede.
+
+| Prova, Safari 27.2 | Avvii bloccati |
+| --- | --- |
+| Com'è oggi, il video comincia a 0,083 s | 28 su 110 |
+| Ripresa da metà film | 2 su 72 |
+| Filmato generato che comincia esattamente da zero | 0 su 24 |
+| Con `EXT-X-START` poco dopo l'inizio | 37 su 48 |
+| Inizio spostato a 0,01-0,06 s, in tre modi | 29 su 78 |
+
+| Su 11 avvii bloccati | Riparte |
+| --- | --- |
+| Pausa e play | 3 su 3 |
+| Scorrere indietro | 5 su 5 |
+| Scorrere avanti | 3 su 4 |
+
+Si è deciso di non correggerlo in EasyProxy. Gli spostamenti non bastano, e partire esattamente da zero fa perdere a Chrome i primi 4 secondi: un arrotondamento di hls.js manda la prima immagine sotto lo zero. Nel banco, se l'avvio si ferma, si fa pausa e play e il film deve ripartire.
+
 ### Prestazioni
 
 Pezzi da 6 secondi, livello 4K. Fonte sulla stessa macchina, quindi si vede solo il lavoro di EasyProxy.
@@ -113,9 +137,10 @@ Safari 26.6, nove confezioni dello stesso filmato. Restano utili perché spiegan
 ### Limiti
 
 - **NuvioTV (ExoPlayer) non si prova qui.** Va provato a mano, come il primo avvio su iPad con video veri.
+- Safari, su un dispositivo in inglese, parte con la traccia inglese. `AUTOSELECT=NO` non cambia nulla; senza `LANGUAGE` partirebbe in italiano, ma i player perderebbero la lingua dell'originale.
 - Scegliendo l'originale incluso nel video, i pezzi si scaricano due volte dalla fonte.
 - Video cifrati o con `EXT-X-BYTERANGE`: si lasciano com'erano, quindi con i difetti 1, 2 e 7.
-- Chrome non decodifica il Dolby: lì l'originale Dolby non si può scegliere.
+- Chrome e Stremio Web, anche in Safari: l'originale Dolby non si può scegliere. Resta l'italiano.
 - VLC: si prova solo la partenza. Scegliere la traccia da riga di comando lo blocca.
 - I filmati sono generati: un difetto che dipende da un file particolare va prima riprodotto con un caso nuovo.
 
