@@ -5,6 +5,7 @@
 import { webcrypto } from "node:crypto";
 
 const input = process.argv[2];
+const pinned = process.argv[3] || ""; // one server only: another one may have a different file
 const debug = process.env.CINEJOY_DEBUG === "1";
 const log = (...args) => {
   if (debug) console.error("[cinejoy]", ...args);
@@ -26,7 +27,7 @@ function describeError(error) {
 }
 
 if (!input) {
-  console.log(JSON.stringify({ error: "usage: cinejoy_runner.mjs <url_or_json>" }));
+  console.log(JSON.stringify({ error: "usage: cinejoy_runner.mjs <url_or_json> [server]" }));
   process.exit(2);
 }
 
@@ -327,10 +328,10 @@ async function resolve() {
   // Il 4K si prova per primo, ma senza restringere la lista: se nessun server
   // 4K ha una playlist valida si scende a Nebula/1080p. La qualita' finale la
   // sceglie il DUAL manifest (_pick_video), che degrada alla variante migliore.
-  const candidateServers = [...with4k, ...nebula, ...others];
+  const candidateServers = [...with4k, ...nebula, ...others].filter((s) => !pinned || s.name === pinned);
 
   if (candidateServers.length === 0) {
-    throw new Error("No active Cinejoy server found");
+    throw new Error(pinned ? `Cinejoy server ${pinned} is not active` : "No active Cinejoy server found");
   }
 
   const isMovie = target.type === "movie";
