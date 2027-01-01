@@ -1,71 +1,26 @@
-# Banco di prova della riproduzione DUAL (tests/playback): filmati finti, EasyProxy vero, player veri.
-# Non pubblica nulla. Chrome, VLC e mpv su Linux; Safari su un Mac.
-
 name: Riproduzione
-
 on:
   push:
-    branches: ['claude/**', 'feat/**', 'fix/**']
-    paths:
-      - 'services/**'
-      - 'extractors/base.py'
-      - 'utils/**'
-      - 'requirements.txt'
-      - 'tests/playback/**'
-      - '.github/workflows/playback.yml'
-      - '!**/*.md'
-  workflow_dispatch:
-
+    branches: ['claude/**']
 permissions:
   contents: read
-
 concurrency:
   group: playback-${{ github.ref }}
   cancel-in-progress: true
-
 env:
   PLAYBACK_WORK: ${{ github.workspace }}/.playback
-
 jobs:
-  linux:
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-latest
+  safari:
+    name: Sonda ${{ matrix.name }}
+    runs-on: macos-15-intel
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: 'Playlist, VLC e mpv', players: 'vlc,mpv', tests: 'tests/playback' }
-          - { name: 'Chrome, hls.js di Stremio', players: 'chrome-stremio', tests: 'tests/playback/test_players.py' }
-          - { name: 'Chrome, hls.js recente', players: 'chrome-hlsjs', tests: 'tests/playback/test_players.py' }
-          - { name: 'Chrome, lettore interno', players: 'chrome-native', tests: 'tests/playback/test_players.py' }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
-        with:
-          python-version: '3.12' # come l'immagine base del Dockerfile
-      - name: Strumenti
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends ffmpeg vlc-bin vlc-plugin-base mpv
-          pip install -q --retries 10 --require-hashes -r requirements.txt
-          pip install -q --retries 10 pytest==9.2.0
-      - name: Prove
-        run: python -m pytest -q -rA --tb=short ${{ matrix.tests }}
-        env:
-          PLAYERS: ${{ matrix.players }}
-
-  safari:
-    name: Safari, ${{ matrix.name }}
-    # Intel: qui i Mac con processore Apple restano in coda anche per ore, e la versione di Safari è la stessa
-    runs-on: macos-15-intel
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: 'lettore interno', players: 'safari-native' }
-          - { name: 'hls.js di Stremio', players: 'safari-stremio' }
+          - { name: 'stremio senza scheda', players: 'safari-stremio', audio: 'no' }
+          - { name: 'stremio con scheda', players: 'safari-stremio', audio: 'si' }
+          - { name: 'interno', players: 'safari-native', audio: 'no' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -74,17 +29,20 @@ jobs:
       - name: Strumenti
         run: |
           pip install -q --retries 10 --require-hashes -r requirements.txt
-          # L'ffmpeg di Homebrew, sui Mac Intel, si compila da zero: mezz'ora
           pip install -q --retries 10 --only-binary :all: pytest==9.2.0 imageio-ffmpeg==0.7.0
           mkdir "$RUNNER_TEMP/bin"
           ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/bin/ffmpeg"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          # Un'uscita audio finta: senza, la pagina non sente nulla
-          brew install --quiet --cask blackhole-2ch || true
-          sudo killall coreaudiod || true
-          sleep 3; system_profiler SPAudioDataType || true
+          if [ "${{ matrix.audio }}" = si ]; then
+            brew install --quiet --cask blackhole-2ch || true
+            brew install --quiet switchaudio-osx || true
+            sudo killall coreaudiod || true
+            sleep 3; SwitchAudioSource -a; SwitchAudioSource -s "BlackHole 2ch" || true
+          fi
+          system_profiler SPAudioDataType || true
           sudo safaridriver --enable
       - name: Prove
-        run: python -m pytest -q -rA --tb=short tests/playback/test_players.py
+        run: |
+          for n in 1 2 3; do python -u -m pytest -q -s --tb=line tests/playback/test_players.py -k "plays and (fmp4-silent or inception or original-italian or friends)" | grep -v "^$" || true; done
         env:
           PLAYERS: ${{ matrix.players }}

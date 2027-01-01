@@ -102,7 +102,7 @@ def watch(browser, url: str, case):
         limit = time.time() + patience
         while True:
             state = browser.state()
-            brief = f"a {state['time']:.1f} s, traccia {state['chosen']} di {state['tracks']}, {Listener.story(state['heard'])}"
+            brief = f"a {state['time']:.1f} s, traccia {state['chosen']} di {state['tracks']}, {Listener.story(state['heard'])}, {state['detail']}"
             assert not state["errors"], state["errors"]
             if state["time"] > beyond and state["width"] and state["chosen"] == chosen:
                 recent = {names for at, names in state["heard"] if names and at > state["now"] - 1}

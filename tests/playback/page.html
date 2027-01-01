@@ -10,7 +10,7 @@ let hls;
 
 // Ogni 50 ms: quale tono si sente. [istante, voci]
 function listen() {
-  const context = new AudioContext(), analyser = context.createAnalyser();
+  const context = window.sound = new AudioContext(), analyser = context.createAnalyser();
   analyser.fftSize = 4096; analyser.smoothingTimeConstant = 0;
   context.createMediaElementSource(v).connect(analyser); analyser.connect(context.destination);
   const data = new Float32Array(analyser.frequencyBinCount);
@@ -75,7 +75,9 @@ document.getElementById('go').onclick = () => {
 
 const list = () => (hls ? hls.audioTracks : [...(v.audioTracks ?? [])]);
 window.bench = {
-  state: () => ({ errors, heard, white, silent, now: Date.now() / 1000, time: v.currentTime, width: v.videoWidth, paused: v.paused,
+  state: () => ({ errors, heard, white, silent, now: Date.now() / 1000, time: v.currentTime,
+    detail: `${v.paused ? "fermo" : "in corso"}, pronto ${v.readyState}${v.seeking ? ", salto" : ""}, scorta ${[...Array(v.buffered.length).keys()].map((n) => `${v.buffered.start(n).toFixed(3)}-${v.buffered.end(n).toFixed(1)}`)}, audio ${window.sound?.state} ${window.sound?.currentTime.toFixed(1)}`,
+    width: v.videoWidth, paused: v.paused,
     tracks: list().map((track) => hls ? track.name : track.label),
     chosen: hls ? hls.audioTrack : list().findIndex((track) => track.enabled) }),
   choose(index) {

@@ -2097,9 +2097,9 @@ class HLSProxyStreamingMixin:
                         # unwrap above, so no strip here: the old partial
                         # first-chunk strip could not unwrap 7MB PNGs and
                         # forwarded them as video (silent green screen).
+                        if peek_first and separate:
+                            peek_first = separate.feed(peek_first)
                         if peek_first:
-                            if separate:
-                                peek_first = separate.feed(peek_first)
                             await self._write_with_backpressure(response, peek_first)
                         async for chunk in peek_iter or resp.content.iter_any():
                             if separate:

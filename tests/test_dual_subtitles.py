@@ -152,3 +152,13 @@ def test_subtitle_file_is_asked_again_only_when_busy(monkeypatch, status, tries)
     with pytest.raises(AssetFetchError):
         asyncio.run(dual_subtitles.SubtitleStore()._fetch({}, "https://video.example/a.srt"))
     assert len(asked) == tries
+
+
+def test_subtitles_follow_the_clock_of_the_video():
+    cue = "00:01.000 --> 00:02.000\nciao\n"
+    mapped = "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:{},LOCAL:00:00:00.000\n\n" + cue
+    plain = "WEBVTT\n\n" + cue
+    assert dual_subtitles.on_clock(plain, 1.4) == mapped.format(126000)
+    assert dual_subtitles.on_clock(plain, 0) == plain
+    assert dual_subtitles.on_clock(mapped.format(900), 1.4) == mapped.format(900)
+    assert "MPEGTS:216900," in dual_subtitles.shift_webvtt(mapped.format(900), 1.0, 1.0, 1.4)

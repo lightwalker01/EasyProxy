@@ -53,7 +53,7 @@ Se il difetto non è ancora corretto, si aggiunge una riga in `KNOWN`: la prova 
 
 ## Risultati dell'1 gennaio 2027
 
-Confronto fra la `v2.18.4-h3-beta.32` (commit `158ec8d`) e la versione con le correzioni. Linux: Chrome 159, VLC e mpv di Debian.
+Confronto fra la `v2.18.4-h3-beta.32` (commit `158ec8d`) e la versione con le correzioni. Chrome 159, VLC e mpv dei pacchetti di Linux, Safari 27.2 su macOS 15.
 
 ### I difetti trovati e la correzione
 
@@ -71,14 +71,19 @@ Il difetto 7 non era noto: lo ha trovato la prova del sincrono.
 
 ### Sincrono: scarto della voce italiana
 
-Negativo = in anticipo sulle immagini. Precisione circa 20 ms.
+Negativo = in anticipo sulle immagini. Precisione circa 20 ms: la stessa prova ripetuta cambia di altrettanto.
 
-| Filmato | hls.js di Stremio, prima | hls.js di Stremio, dopo | Lettore di Chrome, dopo |
-| --- | --- | --- | --- |
-| fMP4, audio incluso (`inception`) | −62 ms | +3 ms | +25 ms |
-| MPEG-TS, audio incluso (`friends`) | −66 ms | da −20 a +20 ms | +28 ms |
-| MPEG-TS, orologio da 1,4 s (`ts-clock`) | −1440 ms | +13 ms | +29 ms |
-| Lo stesso, con italiano spostato di 4 s | non misurato | +37 ms | +57 ms |
+| Filmato | hls.js di Stremio, prima | hls.js di Stremio | hls.js 1.7.5 | Lettore di Chrome |
+| --- | --- | --- | --- | --- |
+| `inception`: fMP4, audio incluso | −62 | 0 | +15 | +21 |
+| `fmp4-separate`: fMP4, tracce a parte | −70 | +21 | +26 | +19 |
+| `fmp4-resume`: ripresa da metà | non misurato | +7 | +11 | +14 |
+| `friends`: MPEG-TS, audio incluso e tracce a parte | −66 | +20 | −2 | +26 |
+| `ts-separate`: MPEG-TS, tracce a parte | −50 | +21 | +18 | +28 |
+| `ts-clock`: orologio che parte da 1,4 s | **−1440** | −2 | −2 | +24 |
+| `ts-clock-separate`: lo stesso, italiano spostato di 4 s | non misurato | +18 | +38 | +51 |
+
+Millisecondi. Le colonne "dopo" vengono dal controllo su GitHub.
 
 ### Prestazioni
 
