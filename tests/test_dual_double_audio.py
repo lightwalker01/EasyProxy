@@ -210,3 +210,25 @@ def test_voice_is_asked_again_when_the_server_fails(monkeypatch, tmp_path, answe
         with pytest.raises(AssetFetchError):
             asyncio.run(request)
     assert len(asked) == tries
+
+
+def test_lost_segments_are_not_asked_forever(monkeypatch, tmp_path):
+    """Three segments get every attempt, the others one; none is asked again right after."""
+    store, hid, asked = AudioStore(str(tmp_path)), "a" * 16, []
+
+    async def download(url, *_, **__):
+        asked.append(url[-1])
+        raise AssetFetchError("no", upstream_status=500)
+
+    monkeypatch.setattr(audio, "download_asset", download)
+    monkeypatch.setattr(audio, "RETRY_DELAYS", (0, 0))
+    store._remember(hid, {"segs": [f"https://x/{n}" for n in range(5)], "durs": [4.0] * 5,
+                          "starts": [4.0 * n for n in range(5)], "iv": "", "init": ""}, b"")
+
+    async def main():
+        for index in (0, 1, 2, 3, 4, 0, 3):
+            with pytest.raises(AssetFetchError):
+                await store.fragment_bytes(hid, index, 0.0, 1.0)
+
+    asyncio.run(main())
+    assert "".join(asked) == "00011122234"

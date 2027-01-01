@@ -2,6 +2,7 @@
 import json
 import re
 import subprocess
+import time
 import urllib.error
 import urllib.request
 
@@ -146,3 +147,15 @@ def test_clock(master, case):
         text = read(playlist(item["URI"])[1][0]).decode()
         mark = re.search(r"MPEGTS:(\d+),LOCAL:00:00:00.000", text)
         assert "-->" not in text or abs(int(mark[1]) / 90000 - begin) < 0.03, item["NAME"]
+
+
+@pytest.mark.parametrize("case", [case for case in CASES if case.fault], ids=lambda case: case.name)
+def test_does_not_wait(master, case):
+    """Un server che perde pezzi non fa aspettare il film: il player chiede un pezzo ogni 4 secondi, e deve averlo molto prima."""
+    _, segments = playlist(master.variants[0][1][0]["URI"])
+    waits = []
+    for url in segments:
+        begin = time.time()
+        assert read(url)
+        waits.append(round(time.time() - begin, 1))
+    assert max(waits) < 2, waits

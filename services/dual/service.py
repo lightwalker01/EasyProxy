@@ -364,10 +364,10 @@ async def audio_segment(request: web.Request) -> web.Response:
     offset_ms = _query_int(request, "o", 0)
     rate_nano = _query_int(request, "r", 1_000_000_000)
     try:
+        # Keep the next fragments warm so playback never waits for ffmpeg, nor for a server that fails.
+        audio.prefetch(hid, [index + 1, index + 2, index + 3], offset_ms / 1000.0, rate_nano / 1_000_000_000)
         fragment_data = await audio.fragment_or_silence(hid, index, offset_ms / 1000.0, rate_nano / 1_000_000_000)
         init_data = await audio.init_bytes(hid, offset_ms / 1000.0, rate_nano / 1_000_000_000)
-        # Keep the next fragments warm so playback never waits for ffmpeg.
-        audio.prefetch(hid, [index + 1, index + 2, index + 3], offset_ms / 1000.0, rate_nano / 1_000_000_000)
         fragment_data = audio.at_clock(init_data, fragment_data, _query_int(request, "c", 0) / 1000.0)
         return _audio_response(fragment_data, "video/iso.segment")
     except FileNotFoundError as exc:

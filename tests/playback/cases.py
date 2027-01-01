@@ -22,7 +22,7 @@ class Case:
     subtitles: tuple = GOOD
     external: tuple = ()                # file di sottotitoli a parte: (lingua, nome, com'è)
     delay: int = 0                      # ritardo di ogni risposta dell'audio italiano, in millisecondi
-    fault: str = ""                     # guasto del server della voce italiana: "flaky" o "broken" (sources.Sources.fault)
+    fault: str = ""                     # guasto del server della voce italiana: "flaky", "broken" o "ruined" (sources.Sources.fault)
     clock: float = 0.0                  # ora segnata dalla prima immagine: spesso i file non partono da zero
     shift: float = 0.0                  # sfasamento dell'italiano, in secondi
     resume: float = 0.0                 # da dove riprende la visione
@@ -51,6 +51,7 @@ CASES = (
     Case("fmp4-slow-italian", included="eng", delay=800),
     Case("italian-flaky", included="eng", fault="flaky"),
     Case("italian-broken", included="eng", fault="broken"),
+    Case("italian-ruined", included="eng", fault="ruined"),  # Mamma ho perso l'aereo: manca metà dei pezzi
     Case("fmp4-resume", included="eng", resume=14),
     Case("fmp4-shifted", included="eng", shift=2.3),
     Case("ts-included", video="ts", included="eng"),

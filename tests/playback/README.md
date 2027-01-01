@@ -115,14 +115,25 @@ Su un dispositivo vero (Safari 26.6) la pagina `/prova` ha dato "Media failed to
 
 ### Il server della voce italiana che dà errore
 
-Con *Mamma ho perso l'aereo* la `beta.33` si fermava in Safari, partiva di rado in Stremio Web e perdeva la voce in VLC. Nel log di JanuSync il server di quell'audio aveva risposto una volta HTTP 500. Due casi riproducono la situazione: `italian-flaky`, un pezzo su due fallisce alla prima richiesta, e `italian-broken`, un pezzo fallisce sempre.
+Con *Mamma ho perso l'aereo* la `beta.33` si fermava in Safari, partiva di rado in Stremio Web e perdeva la voce in VLC. Il server di quell'audio (`sc-u4-01`) ha perso circa metà del film: 47 pezzi su 90 danno HTTP 500, sempre gli stessi. Non cambia nulla aspettando, con altre intestazioni o con una playlist nuova; la macchina è una sola e altri nomi non ce ne sono. Mancano anche pezzi del video, infatti il film si vede male anche da VixSrc senza DUAL.
+
+Tre casi riproducono la situazione: `italian-flaky`, un pezzo su due fallisce alla prima richiesta; `italian-broken`, un pezzo fallisce sempre; `italian-ruined`, ne manca sempre circa metà.
 
 | `italian-broken` | `beta.33` | Dopo |
 | --- | --- | --- |
 | VLC | La voce sparisce dal pezzo guasto fino alla fine | Silenzio di 4 s, poi la voce torna |
 | Stremio Web in Chrome | Errore `fragLoadError` | Nessun errore |
 
-La correzione: tre nuovi tentativi (dopo 0,3, 0,7 e 1,5 s), poi silenzio al posto del pezzo. Il log di EasyProxy ora scrive `asked again` e `replaced by silence`, con il nome del server. Sul film vero ha confermato la causa: molti HTTP 500, che restano sullo stesso pezzo anche per 8 secondi. Il film parte, ma la voce salta spesso e i nuovi tentativi fanno aspettare anche il video: la correzione va completata.
+La `beta.34` metteva il silenzio solo dopo molti tentativi, e intanto si fermava anche il video. Ora:
+
+- un pezzo si richiede altre due volte (dopo 0,3 e 1 s), in anticipo sul player, poi diventa silenzio e per un minuto non si richiede più;
+- dopo tre pezzi persi i successivi si chiedono una volta sola.
+
+| Attesa più lunga per un pezzo | `beta.34` | Dopo |
+| --- | --- | --- |
+| `italian-broken`, `italian-ruined` | 7,6 e 10,1 s | meno di 2 s |
+
+La voce che il server ha perso non si recupera: il film scorre, ma in quei punti tace. Il log scrive `asked again` e `replaced by silence`, con il nome del server.
 
 ### Prestazioni
 

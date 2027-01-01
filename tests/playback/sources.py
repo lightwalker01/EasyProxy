@@ -107,13 +107,14 @@ class Sources:
                      f"{segment}#EXT-X-ENDLIST\n").encode(), "m3u8"
 
     def fault(self, case: Case, path: str) -> bool:
-        """flaky: un pezzo su due risponde 500 alla prima richiesta. broken: il terzo pezzo risponde sempre 500."""
+        """flaky: un pezzo su due risponde 500 alla prima richiesta. broken, ruined: alcuni rispondono sempre 500."""
         number = re.search(r"/s(\d+)\.", path)
         if not case.fault or not number:
             return False
         first = path not in self.asked
         self.asked.add(path)
-        return int(number[1]) == 2 if case.fault == "broken" else first and int(number[1]) % 2 == 0
+        lost = {"broken": {2}, "ruined": {1, 2, 4, 6}}.get(case.fault)
+        return int(number[1]) in lost if lost else first and int(number[1]) % 2 == 0
 
     def answer(self, path: str) -> tuple:
         name, _, rest = path.lstrip("/").partition("/")

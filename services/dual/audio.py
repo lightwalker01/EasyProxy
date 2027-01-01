@@ -17,7 +17,11 @@ from .routing import RoutingOptions
 logger = logging.getLogger("easyproxy.dual.audio")
 
 # Pauses before asking again for a segment: some servers answer 500 now and then.
-RETRY_DELAYS = (0.3, 0.7, 1.5)
+RETRY_DELAYS = (0.3, 1.0)
+# Other servers have lost part of the film. The picture must not wait for a voice that will not come:
+# a segment that failed is not asked again for a while, and after a few of them nobody insists any more.
+FAILED_SECONDS = 60
+MAX_PATIENCE = 3
 
 _HLS_PATH_TOKEN_RE = re.compile(
     r"^(https?://[^/]+/hls/p/\d{10,13}/[^/]+/)(.*)$",
@@ -290,8 +294,9 @@ class AudioStore:
         headers: dict,
         destination: Path,
         routing: RoutingOptions | None = None,
+        insist: bool = True,
     ):
-        for delay in (*RETRY_DELAYS, None):
+        for delay in (*(RETRY_DELAYS if insist else ()), None):
             try:
                 return await download_asset(
                     url,
@@ -345,12 +350,14 @@ class AudioStore:
 
     async def _download_with_refresh(self, hid: str, metadata: dict, destination: Path, index: int | None = None):
         target_url = metadata["segs"][index] if index is not None else metadata["init"]
+        insist = len(self._tracks.get(hid, {}).get("failed", ())) < MAX_PATIENCE
         try:
             return await self._download(
                 target_url,
                 metadata.get("headers") or {},
                 destination,
                 metadata.get("routing"),
+                insist,
             )
         except AssetFetchError as exc:
             if exc.upstream_status not in {403, 410}:
@@ -363,6 +370,7 @@ class AudioStore:
                 metadata.get("headers") or {},
                 destination,
                 metadata.get("routing"),
+                insist,
             )
 
     @staticmethod
@@ -456,9 +464,16 @@ class AudioStore:
             cached = (track.get("fragments") or {}).get(key)
             if cached is not None:
                 return cached
+            failed = track.setdefault("failed", {})
+            if index in failed and time.monotonic() - failed[index] < FAILED_SECONDS:
+                raise AssetFetchError("failed a moment ago")
             self._active[hid] = self._active.get(hid, 0) + 1
             try:
                 result = await self._convert(hid, index, offset, rate, track)
+                failed.pop(index, None)
+            except AssetFetchError:
+                failed[index] = time.monotonic()
+                raise
             finally:
                 remaining = self._active.get(hid, 1) - 1
                 if remaining > 0:
@@ -561,12 +576,14 @@ class AudioStore:
             raise ValueError("empty audio timeline")
         known = self._track(hid).setdefault("init_data", {})
         if (offset, rate) not in known:
-            for item in timeline[:3]:
+            for item in timeline[:20]:
                 try:
                     known[offset, rate], _ = await self.fragment_bytes(hid, item["idx"], offset, rate)
                     break
                 except (AssetFetchError, RuntimeError) as exc:
                     failure = exc
+                    if isinstance(exc.__cause__, asyncio.TimeoutError):
+                        raise
             else:
                 raise failure
         return known[offset, rate]
