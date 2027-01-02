@@ -139,6 +139,7 @@ class Sources:
 
     def link(self, case: Case) -> dict:
         """Quello che JanuSync mette nel link DUAL."""
+        self.video_folder(case)  # si crea adesso: l'HEVC su un Mac lento fa aspettare troppo, ed EasyProxy rinuncia
         return {
             "video": {"d": f"{self.url}/{case.name}/video.m3u8", "subtitles": [
                 {"url": f"{self.url}/{case.name}/sub/{index}-{how}/file.srt", "language": language, "name": name}
