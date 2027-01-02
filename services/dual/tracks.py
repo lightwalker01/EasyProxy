@@ -321,7 +321,8 @@ class Mp4Splitter:
 # --- MPEG-TS ----------------------------------------------------------------
 
 PACKET = 188
-_TS_PICTURE = {0x01, 0x02, 0x10, 0x1b, 0x24, 0x33}
+_TS_HEVC = 0x24
+_TS_PICTURE = {0x01, 0x02, 0x10, 0x1b, _TS_HEVC, 0x33}
 _TS_SOUND = {0x03: "mp4a.40.34", 0x04: "mp4a.40.34", 0x0f: "mp4a.40.2", 0x11: "mp4a.40.2", 0x81: "ac-3", 0x87: "ec-3"}
 
 
@@ -355,7 +356,7 @@ def _streams(section: bytes) -> tuple[int, list[_Stream]]:
         while offset + 2 <= len(entry):
             tags[entry[offset]] = entry[offset + 2:offset + 2 + entry[offset + 1]]
             offset += 2 + entry[offset + 1]
-        codec = _TS_SOUND.get(entry[0], "")
+        codec = "hvc1" if entry[0] == _TS_HEVC else _TS_SOUND.get(entry[0], "")
         if entry[0] == 6:  # DVB keeps Dolby among the private streams
             codec = "ac-3" if 0x6a in tags else "ec-3" if 0x7a in tags else ""
         kind = PICTURE if entry[0] in _TS_PICTURE else SOUND if codec else ""
@@ -462,7 +463,7 @@ def ts_tracks(start: bytes) -> list[Track]:
             break
     else:
         raise SplitError("no programme map")
-    picture = [Track(PICTURE, PICTURE, "", "") for stream in reader.streams if stream.kind == PICTURE]
+    picture = [Track(PICTURE, PICTURE, stream.codec, "") for stream in reader.streams if stream.kind == PICTURE]
     sound = [Track(SOUND, SOUND, stream.codec, stream.language) for stream in reader.streams if stream.kind == SOUND]
     return picture[:1] + sound[:1]
 

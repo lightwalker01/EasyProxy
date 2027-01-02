@@ -4,6 +4,11 @@ Versioni del fork, dalla più recente. Il formato è `vX.Y.Z-hN`: `X.Y.Z` è l'u
 
 Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Release" legge da qui titolo e note: la sezione deve iniziare con `## vX.Y.Z-hN: titolo`.
 
+## v2.18.4-h5: 4K in HEVC
+
+### Correzioni
+- DUAL: se la fonte non dichiara il formato delle immagini, un video HEVC non è più annunciato come H.264.
+
 ## v2.18.4-h4: misure di DUAL in casa
 
 ### Novità

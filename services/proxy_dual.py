@@ -46,6 +46,7 @@ class DualLinksError(Exception):
 # Languages accepted for the chosen audio, with the code used in keys and answers.
 _AUDIO_LANGUAGES = {"de": "deu", "en": "eng", "es": "spa", "fr": "fra", "hi": "hin", "it": "ita", "ru": "rus"}
 _AUDIO_CODECS = {"mp4a", "ac-3", "ac-4", "ec-3", "opus", "vorbis", "alac", "flac"}
+_HEVC = "hvc1.2.4.L153.B0"  # Main 10 up to 4K, what films use
 _CUE = re.compile(r"\d\d:\d\d[.,]\d{3}\s*-->")
 _SAFE_HEADERS = re.compile(r"^[A-Za-z0-9-]+$")
 _DUAL_SYNC_TIMEOUT_SECONDS = 120
@@ -1505,6 +1506,8 @@ class HLSProxyDualMixin:
              if item["url"] or item["selector"] else ""}
             for item in self._original_audio(video_text, video_base, video_url, audio_lang, original_lang, inside)
         ]
+        if not video_codec and any(track.kind == PICTURE and track.codec in ("hvc1", "hev1") for track in inside or []):
+            video_codec = _HEVC  # not declared by the source: players would be told H.264
         result["video_codec"] = video_codec
         result["audio_codec"] = audio_codecs[0] if len(audio_codecs) == 1 else ""
         result["video_url"] = self._dual_video_proxy_url(request, video_url, video, picture if muxed else "")

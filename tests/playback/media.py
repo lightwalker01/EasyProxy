@@ -39,9 +39,11 @@ class Media:
                     shutil.rmtree(draft)
         return target
 
-    def _picture(self) -> pathlib.Path:
-        return self._once("picture", lambda out: ffmpeg(
-            "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=24:d={SECONDS},drawbox=color=white:t=fill:enable='{MARK}'", "-c:v", "libx264", "-preset", "veryfast",
+    def _picture(self, codec: str = "h264") -> pathlib.Path:
+        # Apple vuole l'HEVC con il nome "hvc1", e ffmpeg di suo scrive "hev1"
+        encoder = ["libx264"] if codec == "h264" else ["libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error"]
+        return self._once("picture" if codec == "h264" else f"picture-{codec}", lambda out: ffmpeg(
+            "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=24:d={SECONDS},drawbox=color=white:t=fill:enable='{MARK}'", "-c:v", *encoder, "-preset", "veryfast",
             "-pix_fmt", "yuv420p", "-g", 96, "-keyint_min", 96, "-sc_threshold", 0, out / "v.mp4")) / "v.mp4"
 
     def reference(self) -> pathlib.Path:
@@ -51,12 +53,12 @@ class Media:
             "-map", 0, "-map", 1, "-c:v", "copy", "-c:a", "aac", "-ac", 2, "-movflags", "+faststart", out / "film.mp4")) / "film.mp4"
 
     def stream(self, video: str | None = None, voice: str | None = None, codec: str = "aac",
-               clock: float = 0.0) -> str:
+               clock: float = 0.0, picture: str = "h264") -> str:
         """Una playlist con il video (fmp4 o ts), una voce, o tutti e due. Restituisce la cartella."""
-        name = "-".join(filter(None, (video, voice, voice and codec, clock and f"{clock:g}s")))
+        name = "-".join(filter(None, (video, picture != "h264" and picture, voice, voice and codec, clock and f"{clock:g}s")))
 
         def build(out):
-            inputs = ["-i", self._picture()] if video else []
+            inputs = ["-i", self._picture(picture)] if video else []
             inputs += ["-f", "lavfi", "-i", f"sine={VOICES[voice]}:r=48000:d={SECONDS},volume=0:enable='{MARK}'"] if voice else []
             maps = [part for index in range(bool(video) + bool(voice)) for part in ("-map", index)]
             audio = ["-c:a", codec, "-b:a", "160k", "-ac", 2] if voice else []
@@ -65,7 +67,7 @@ class Media:
             # Il video comincia due immagini dopo lo zero (le immagini B): una voce da sola deve fare lo stesso,
             # altrimenti la fonte sarebbe già fuori sincrono
             late = ["-output_ts_offset", f"{clock or (0 if video else 2 / 24):.6f}"]
-            ffmpeg(*inputs, *maps, *(["-c:v", "copy"] if video else []), *audio, "-muxdelay", 0, "-muxpreload", 0, *late,
+            ffmpeg(*inputs, *maps, *(["-c:v", "copy"] if video else []), *(["-tag:v", "hvc1"] if picture == "hevc" and video == "fmp4" else []), *audio, "-muxdelay", 0, "-muxpreload", 0, *late,
                    "-f", "hls", "-hls_time", 4,
                    "-hls_playlist_type", "vod", "-hls_list_size", 0, *extra,
                    "-hls_segment_filename", out / f"s%d.{kind}", out / "index.m3u8")

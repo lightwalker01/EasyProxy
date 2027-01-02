@@ -6,7 +6,7 @@ I difetti noti stanno in KNOWN: quando uno è corretto la sua prova "passa" e il
 """
 from dataclasses import dataclass, field
 
-CODECS = {"aac": "mp4a.40.2", "ac3": "ac-3", "eac3": "ec-3"}
+CODECS = {"aac": "mp4a.40.2", "ac3": "ac-3", "eac3": "ec-3", "h264": "avc1.64001f", "hevc": "hvc1.1.6.L93.B0"}
 # Sottotitoli della fonte video: (lingua, nome, com'è). `com'è` è spiegato in sources.Sources.subtitle
 GOOD = (("en", "English", "playlist"),)
 
@@ -15,6 +15,8 @@ GOOD = (("en", "English", "playlist"),)
 class Case:
     name: str
     video: str = "fmp4"                 # fmp4 o ts
+    picture: str = "h264"               # formato delle immagini: h264 o hevc
+    declared: bool = False              # la fonte video dichiara il formato delle immagini
     included: str | None = None         # audio dentro i pezzi del video: voce o voce:formato
     separate: tuple = ()                # audio a parte dichiarati dalla fonte video: (voce, LANGUAGE, NAME)
     italian: str = "aac"                # formato dell'audio italiano
@@ -59,6 +61,12 @@ CASES = (
     Case("ts-clock-separate", video="ts", separate=(("eng", "en", "English"),), tracks=("ita", "en"), clock=1.4, shift=4.0),
     Case("ts-slow-italian", video="ts", included="eng", delay=300),
     Case("ts-separate", video="ts", separate=(("eng", "en", "English"),), delay=300, tracks=("ita", "en")),
+    # Il 4K di Cinejoy
+    Case("hevc", picture="hevc", declared=True, separate=(("eng", "en", "English"),), tracks=("ita", "en")),
+    Case("hevc-included", picture="hevc", declared=True, included="eng"),
+    Case("hevc-undeclared", picture="hevc", included="eng"),
+    Case("hevc-ts", video="ts", picture="hevc", declared=True, included="eng"),
+    Case("hevc-ts-undeclared", video="ts", picture="hevc", included="eng"),
     # Dolby
     Case("fmp4-eac3", included="eng:eac3"),
     Case("ts-ac3", video="ts", included="eng:ac3", ranges=False),

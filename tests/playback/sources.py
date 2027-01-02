@@ -65,7 +65,7 @@ class Sources:
 
     def video_folder(self, case: Case) -> str:
         voice, _, codec = (case.included or "").partition(":")
-        return self.media.stream(case.video, voice or None, codec or "aac", case.clock)
+        return self.media.stream(case.video, voice or None, codec or "aac", case.clock, case.picture)
 
     def video_master(self, case: Case) -> str:
         lines = ["#EXTM3U"]
@@ -77,6 +77,7 @@ class Sources:
             lines.append(rendition("SUBTITLES", language, name, f"sub/{index}-{how}/{file}"))
         groups = ',AUDIO="audio"' if case.separate else ""
         groups += ',SUBTITLES="subtitles"' if case.subtitles else ""
+        groups += f',CODECS="{CODECS[case.picture]},mp4a.40.2"' if case.declared else ""
         return "\n".join([*lines, f"#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080{groups}",
                           f"media/{self.video_folder(case)}/index.m3u8", ""])
 

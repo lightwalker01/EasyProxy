@@ -22,6 +22,8 @@ DOLBY |= set(PROGRAMS)
 def cases(test: str):
     for player in CHOSEN:
         for case in CASES:
+            if case.picture == "hevc" and player.startswith("chrome"):
+                continue  # Chrome lo legge solo con una scheda video adatta
             if case.italian in case.codecs and player not in DOLBY:
                 continue  # l'italiano in un formato che il player non conosce: niente da provare
             reason = known(test, case.name, player)
