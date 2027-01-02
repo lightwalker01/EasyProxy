@@ -65,9 +65,9 @@ class Media:
             audio = ["-c:a", codec, "-b:a", "160k", "-ac", 2] if voice else []
             kind, extra = ("m4s", ["-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4"]) \
                 if video == "fmp4" else ("ts", [])
-            # Il video comincia due immagini dopo lo zero (le immagini B): una voce da sola deve fare lo stesso,
-            # altrimenti la fonte sarebbe già fuori sincrono
-            late = ["-output_ts_offset", f"{clock or (0 if video else 2 / 24):.6f}"]
+            # Il video comincia due immagini dopo lo zero (le immagini B): una voce da sola,
+            # e l'HEVC che non le ha, devono fare lo stesso: altrimenti la fonte sarebbe già fuori sincrono
+            late = ["-output_ts_offset", f"{clock or (0 if video and picture == "h264" else 2 / 24):.6f}"]
             ffmpeg(*inputs, *maps, *(["-c:v", "copy"] if video else []), *(["-tag:v", "hvc1"] if picture == "hevc" and video == "fmp4" else []), *audio, "-muxdelay", 0, "-muxpreload", 0, *late,
                    "-f", "hls", "-hls_time", 4,
                    "-hls_playlist_type", "vod", "-hls_list_size", 0, *extra,
