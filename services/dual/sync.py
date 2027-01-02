@@ -16,7 +16,7 @@ import aiohttp
 
 from .audio import AudioStore
 from .http_client import create_client_session
-from .offsets import RemoteOffsetStore
+from .offsets import OffsetStore
 from .security import resolves_publicly, valid_public_url
 from .routing import RoutingOptions, from_values
 
@@ -122,7 +122,7 @@ class SyncEngine:
     DRIFT_MIN_SPAN = 0.3
     _host_gates: dict[str, "_AdaptiveHostGate"] = {}
 
-    def __init__(self, audio: AudioStore, offsets: RemoteOffsetStore, proxy: str = ""):
+    def __init__(self, audio: AudioStore, offsets: OffsetStore, proxy: str = ""):
         self.audio = audio
         self.offsets = offsets
         self.routing = RoutingOptions(forced_proxy=proxy.strip() or None)
@@ -919,7 +919,7 @@ class SyncEngine:
         payload["cache_key"] = cache_key
         lookup = None
         if not payload.get("_offset_cache_checked"):
-            lookup = await self.offsets.lookup({"cache_key": cache_key, "media_key": media_key, "resolution": resolution, "video_fingerprint": video_fp, "audio_fingerprint": audio_fp, "vpsAccess": payload.get("vpsAccess", "")})
+            lookup = await self.offsets.lookup({"cache_key": cache_key, "media_key": media_key, "resolution": resolution, "video_fingerprint": video_fp, "audio_fingerprint": audio_fp})
         if lookup:
             cached_details = lookup.get("details") or lookup
             cached_status = str(cached_details.get("status") or lookup.get("status") or "")

@@ -111,6 +111,9 @@ jobs:
           set -euo pipefail
           sleep 30
           curl -sf -o /dev/null "http://127.0.0.1:${PORT}/health"
+          health=$(docker inspect -f '{{.State.Health.Status}}' easyproxy)
+          echo "HEALTHCHECK dell'immagine: ${health}"
+          [ "${health}" = "healthy" ]
 
       # Senza undici Cinejoy uscirebbe in diretta anche con WARP attivo.
       - name: Programmi usati dal server

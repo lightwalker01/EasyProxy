@@ -15,6 +15,7 @@ sys.path.insert(0, getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__fi
 
 from services.proxy import HLSProxy
 from config import PORT, RECORDINGS_DIR, APP_VERSION, password_notice
+from config_store import CONFIG_DIR
 from services.dual import service as dual_service
 from services.sealed_urls import sealed_url_middleware
 from services import extractor_subtitles
@@ -43,7 +44,6 @@ async def expose_range_headers(request, response):
 # --- Logica di Avvio ---
 def create_app():
     """Crea e configura l'applicazione aiohttp."""
-    dual_cache_dir = os.path.join(RECORDINGS_DIR, "dual_data")
     proxy = HLSProxy()
 
     # DUAL is part of the main EasyProxy process; there is no child aiohttp app.
@@ -54,7 +54,7 @@ def create_app():
     app.on_response_prepare.append(expose_range_headers)
     app['proxy'] = proxy
     app['dual_service'] = dual_service
-    dual_service.install(app, dual_cache_dir)
+    dual_service.install(app, os.path.join(CONFIG_DIR, "dual"))
     extractor_subtitles.install(app)
 
     # Initialize recording manager for DVR functionality

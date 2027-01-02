@@ -7,7 +7,7 @@ selenium==4.47.0
 func-timeout==4.3.5
 prometheus-client==0.26.0
 requests==2.34.2
-certifi==2026.7.22
+certifi==2026.10.18
 websockets==17.0.1
 packaging==26.3
 xvfbwrapper==0.2.29

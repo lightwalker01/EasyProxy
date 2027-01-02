@@ -65,7 +65,7 @@ class Source:
             self.active -= 1
 
 
-def build(monkeypatch, tmp_path, source, **extra):
+def build(monkeypatch, tmp_path, source, lookup=None, **extra):
     async def session(*_, **__):
         return source, None
 
@@ -77,7 +77,7 @@ def build(monkeypatch, tmp_path, source, **extra):
 
     async def main():
         service.configure_cache(tmp_path)
-        monkeypatch.setattr(service.offsets, "lookup", cached)
+        monkeypatch.setattr(service.offsets, "lookup", lookup or cached)
         for module in (service, proxy_dual, dual_subtitles):
             for name in ("resolves_publicly", "valid_public_url"):
                 if hasattr(module, name):

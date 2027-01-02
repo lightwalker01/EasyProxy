@@ -2,7 +2,8 @@
 
 Cinejoy gates its stream resolution behind a client-side WebAssembly module
 (crush.wasm) and AES-GCM encryption. The extractor resolves streams via the
-headless runner in ``scripts/cinejoy_runner.mjs``.
+headless runner in ``scripts/cinejoy_runner.mjs``. ``?server=`` in the page pins one
+server; ``source_page`` is the page with the server that answered, as for Movy.
 """
 
 import json
@@ -12,7 +13,7 @@ from aiohttp import ClientConnectionError
 import os
 import re
 from typing import Any
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 
 from extractors.base import BaseExtractor, ExtractorError
 from extractors.node_runner import run_node_runner
@@ -28,6 +29,22 @@ _RUNNER = os.path.join(
 
 _CINEJOY_HOST_PATTERN = re.compile(r"^(?:www\.)?cinejoy\.[a-z]{2,}$")
 _MAX_SUBTITLES = 80
+_SERVER_PATTERN = re.compile(r"[\w .-]{1,40}")
+# The runner executes code of the site, in WebAssembly: our passwords stay out of it.
+_RUNNER_ENV = ("PATH", "HOME", "LANG", "TZ", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SYSTEMROOT")
+
+
+def _pinned_server(url: str) -> str:
+    server = (parse_qs(urlparse(url).query).get("server") or [""])[0].strip()
+    if server and not _SERVER_PATTERN.fullmatch(server):
+        raise ExtractorError("Cinejoy: unknown server")
+    return server
+
+
+def _page_of(url: str, server: str) -> str:
+    page = urlparse(url)
+    query = [(name, value) for name, value in parse_qsl(page.query) if name != "server"]
+    return page._replace(query=urlencode([*query, ("server", server)])).geturl()
 
 
 def _sanitize_subtitles(value: Any) -> list[dict]:
@@ -104,6 +121,7 @@ class CinejoyExtractor(BaseExtractor):
 
     async def extract(self, url: str, **kwargs) -> dict[str, Any]:
         normalized = self._validate_and_normalize(url, **kwargs)
+        pinned = _pinned_server(url)
 
         self._apply_routing_kwargs(url, kwargs)
         try:
@@ -123,15 +141,13 @@ class CinejoyExtractor(BaseExtractor):
             proxy is None,
         )
 
-        env = dict(os.environ)
+        env = {name: os.environ[name] for name in _RUNNER_ENV if name in os.environ}
         if runner_proxy:
             env["CINEJOY_PROXY"] = str(runner_proxy)
-        else:
-            env.pop("CINEJOY_PROXY", None)
         if kwargs.get("background_refresh") or kwargs.get("force_refresh"):
             env["CINEJOY_DEBUG"] = "1"
 
-        payload = await run_node_runner(_RUNNER, [normalized], env,
+        payload = await run_node_runner(_RUNNER, [normalized, pinned], env,
                                       timeout=45, label="Cinejoy")
 
         stream_url = str(payload.get("url") or "").strip()
@@ -145,5 +161,8 @@ class CinejoyExtractor(BaseExtractor):
         logger.info("Cinejoy: extracted stream %s", stream_url[:100])
         result = self._result(stream_url, headers)
         result["subtitles"] = _sanitize_subtitles(payload.get("subtitles"))
+        server = str(payload.get("server") or "")
+        if _SERVER_PATTERN.fullmatch(server) and _CINEJOY_HOST_PATTERN.fullmatch(urlparse(url).hostname or ""):
+            result["source_page"] = _page_of(url, server)
         return result
 

@@ -1155,7 +1155,7 @@ class HLSProxyDualMixin:
             logger.warning("[DUAL] video %s: %s", "start time unknown" if tracks else "left as it is, tracks unknown", exc)
             return tracks, 0.0
 
-    async def _build_dual_result(self, request, body: dict) -> dict:
+    async def _build_dual_result(self, request, body: dict, from_player: bool = False) -> dict:
         requested_audio_lang = str(
             body.get("audio_lang") or body.get("audioLanguage") or ""
         ).strip()
@@ -1264,9 +1264,8 @@ class HLSProxyDualMixin:
             "resolution": resolution,
             "video_fingerprint": video_fingerprint,
             "audio_fingerprint": audio_fingerprint,
-            "vpsAccess": body.get("vpsAccess", ""),
         }
-        # Check the shared offset cache before bridge audio, session work and
+        # Check the offset archive before bridge audio, session work and
         # the expensive sync. SyncEngine receives the checked flag so misses
         # are not queried a second time later in the same request.
         cache_lookup = await dual_service.offsets.lookup(cache_payload)
@@ -1279,6 +1278,8 @@ class HLSProxyDualMixin:
         )
         if cached_sync:
             logger.info("[DUAL] offset cache hit before audio preparation key=%s", cache_key)
+        elif from_player and dual_service.offsets.failed_recently(cache_lookup):
+            raise DualLinksError(409, "DUAL sync failed a few minutes ago: try again later, or prepare the title")
 
         session_result = await self._dual_json(request, "POST", "/session", {})
         token = str(session_result.get("token") or "")
@@ -1595,7 +1596,7 @@ class HLSProxyDualMixin:
         key = (get_public_base_url(request), request.query.get("api_password"), json.dumps(body, sort_keys=True))
         task = builds.get(key)
         if task is None:
-            task = builds[key] = asyncio.create_task(self._build_dual_result(request, body))
+            task = builds[key] = asyncio.create_task(self._build_dual_result(request, body, from_player=True))
 
             def finished(done: asyncio.Task) -> None:
                 builds.pop(key, None)

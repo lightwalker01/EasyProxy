@@ -39,7 +39,7 @@ def serve(monkeypatch, build, scenario):
 def test_build_survives_the_player_and_is_shared(monkeypatch):
     started, finished = [], []
 
-    async def build(_request, _body):
+    async def build(_request, _body, from_player):
         started.append(1)
         await asyncio.sleep(0.5)
         finished.append(1)
@@ -65,7 +65,7 @@ def test_build_survives_the_player_and_is_shared(monkeypatch):
 
 
 def test_quick_answers_do_not_change(monkeypatch):
-    async def build(_request, body):
+    async def build(_request, body, from_player):
         if body.get("video") == "v":
             raise proxy_dual.DualLinksError(409, "no sync")
 

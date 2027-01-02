@@ -18,7 +18,7 @@ from aiohttp import web
 
 from .audio import AudioStore
 from .http_client import AssetFetchError
-from .offsets import RemoteOffsetStore
+from .offsets import OffsetStore
 from .routing import as_payload, from_values
 from .security import SessionManager, request_token, resolves_publicly
 from .subtitles import SubtitleStore
@@ -49,12 +49,10 @@ sync_engine = None
 subtitles = None
 
 
-def configure_cache(cache_dir: str | Path) -> None:
+def configure_cache(folder: str | Path) -> None:
     global audio, offsets, sync_engine, subtitles
-    cache_path = Path(cache_dir)
-    cache_path.mkdir(parents=True, exist_ok=True)
-    audio = AudioStore(str(cache_path / "audio"))
-    offsets = RemoteOffsetStore()
+    audio = AudioStore(str(folder))
+    offsets = OffsetStore(Path(folder) / "offsets.db")
     sync_engine = SyncEngine(audio, offsets)
     subtitles = SubtitleStore()
 
@@ -208,7 +206,7 @@ async def prepare_audio(request: web.Request) -> web.Response:
 
 
 async def cache_status(request: web.Request) -> web.Response:
-    """Return remote cache state for Toast Stream's manifest labels.
+    """Return the archive state for Toast Stream's manifest labels.
 
     Sending the dual descriptor (``d=``, the same one the manifest call uses)
     makes the answer exact: the video/audio identity is resolved and looked up,
@@ -593,11 +591,6 @@ async def _stop_cleanup(app: web.Application) -> None:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
-    if offsets is not None:
-        if hasattr(offsets, "aclose"):
-            await offsets.aclose()
-        else:
-            offsets.close()
 
 
 def _is_dual_path(path: str) -> bool:
@@ -659,9 +652,9 @@ async def handle_memory(request: web.Request) -> web.Response:
     return _json(memory_stats())
 
 
-def install(app: web.Application, cache_dir: str | Path) -> None:
+def install(app: web.Application, folder: str | Path) -> None:
     """Install DUAL routes and lifecycle hooks into EasyProxy's main app."""
-    configure_cache(cache_dir)
+    configure_cache(folder)
     app.on_startup.append(_start_cleanup)
     app.on_cleanup.append(_stop_cleanup)
 
