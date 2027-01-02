@@ -7,7 +7,7 @@ Ogni PR che cambia il comportamento aggiunge la propria voce. Il workflow "Relea
 ## v2.18.4-h5: 4K in HEVC
 
 ### Correzioni
-- DUAL: se la fonte non dichiara il formato delle immagini, un video HEVC non è più annunciato come H.264.
+- DUAL: se la fonte non dichiara il formato delle immagini, un video HEVC non è più annunciato come H.264, che i player rifiutano.
 
 ## v2.18.4-h4: misure di DUAL in casa
 

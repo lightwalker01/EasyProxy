@@ -40,8 +40,9 @@ class Media:
         return target
 
     def _picture(self, codec: str = "h264") -> pathlib.Path:
-        # Apple vuole l'HEVC con il nome "hvc1", e ffmpeg di suo scrive "hev1"
-        encoder = ["libx264"] if codec == "h264" else ["libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error"]
+        # Apple vuole l'HEVC con il nome "hvc1", e ffmpeg di suo scrive "hev1". Con le immagini B, scritto da ffmpeg in fMP4,
+        # Safari non lo apre nemmeno senza EasyProxy: l'esempio di Apple invece sì
+        encoder = ["libx264"] if codec == "h264" else ["libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error:bframes=0"]
         return self._once("picture" if codec == "h264" else f"picture-{codec}", lambda out: ffmpeg(
             "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=24:d={SECONDS},drawbox=color=white:t=fill:enable='{MARK}'", "-c:v", *encoder, "-preset", "veryfast",
             "-pix_fmt", "yuv420p", "-g", 96, "-keyint_min", 96, "-sc_threshold", 0, out / "v.mp4")) / "v.mp4"

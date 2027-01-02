@@ -37,7 +37,7 @@ class Master:
         for line, url in zip(lines, lines[1:]):
             if line.startswith("#EXT-X-STREAM-INF:"):
                 variant = attributes(line)
-                self.variants.append((variant["CODECS"].split(","), [
+                self.variants.append((variant.get("CODECS", "").split(","), [
                     item for item in media if item["TYPE"] == "AUDIO" and item["GROUP-ID"] == variant["AUDIO"]], url))
 
 
@@ -93,8 +93,10 @@ def test_languages(master, case):
         [case.tracks, case.tracks[:1]] if dolby else [case.tracks])
     for codecs, tracks, _ in master.variants:
         assert [item["DEFAULT"] for item in tracks] == ["YES"] + ["NO"] * (len(tracks) - 1)
-        assert codecs[1] == CODECS[case.italian]
-        assert codecs[0].startswith(CODECS[case.picture][:5]), codecs
+        if case.picture == "hevc" and not case.declared:
+            assert codecs == [""]  # meglio niente che un formato sbagliato
+            continue
+        assert codecs[:2] == [CODECS[case.picture] if case.declared else "avc1.640028", CODECS[case.italian]]
     assert not dolby or set(master.variants[0][0]) - set(master.variants[1][0]) == {CODECS[case.included.split(":")[1]]}
 
 

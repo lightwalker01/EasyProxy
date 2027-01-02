@@ -100,7 +100,9 @@ CASES = (
 )
 
 # Difetti noti: (motivo, prova, casi, player). Le prove sono in test_playlist.py, senza player, e test_players.py.
-KNOWN: tuple[tuple[str, str, str, str], ...] = ()
+KNOWN: tuple[tuple[str, str, str, str], ...] = (
+    ("l'hls.js di Stremio (1.5.4) non legge l'HEVC in MPEG-TS", "plays", "hevc-ts hevc-ts-undeclared", "safari-stremio"),
+)
 
 
 def known(test: str, case: str, player: str = "") -> str | None:

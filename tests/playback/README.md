@@ -43,6 +43,18 @@ Su GitHub girano da sole a ogni modifica di `services/` (workflow "Riproduzione"
 | `test_players.py`, `test_plays` | Parte in italiano, senza un attimo di altro. Si sceglie l'originale, si salta, si torna all'italiano |
 | `test_players.py`, `test_sync` | Scarto fra voce italiana e immagini, rispetto a un unico file con le due cose insieme. Ammesso da 45 ms di anticipo a 125 di ritardo: oltre si nota (ITU-R BT.1359) |
 
+## HEVC
+
+I casi `hevc*` valgono per il 4K di Cinejoy. Provato il 2 gennaio 2027, con e senza EasyProxy:
+
+| | fMP4 | MPEG-TS |
+| --- | --- | --- |
+| Safari, lettore interno | Sì | Sì |
+| Safari, hls.js di Stremio (1.5.4) | Sì | No, solo audio |
+| Chrome | Solo con una scheda video adatta: qui si salta | Come fMP4, da hls.js 1.6 |
+
+Se la fonte non dichiara il formato, non lo dichiara nemmeno EasyProxy: con un profilo sbagliato i player rifiutano un film che saprebbero leggere.
+
 ## Aggiungere un caso
 
 Un problema nuovo diventa una riga in `cases.py`. Da lì vale per tutte le prove e tutti i player. Il risultato atteso si ricava dai campi: per esempio

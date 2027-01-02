@@ -46,7 +46,6 @@ class DualLinksError(Exception):
 # Languages accepted for the chosen audio, with the code used in keys and answers.
 _AUDIO_LANGUAGES = {"de": "deu", "en": "eng", "es": "spa", "fr": "fra", "hi": "hin", "it": "ita", "ru": "rus"}
 _AUDIO_CODECS = {"mp4a", "ac-3", "ac-4", "ec-3", "opus", "vorbis", "alac", "flac"}
-_HEVC = "hvc1.2.4.L153.B0"  # Main 10 up to 4K, what films use
 _CUE = re.compile(r"\d\d:\d\d[.,]\d{3}\s*-->")
 _SAFE_HEADERS = re.compile(r"^[A-Za-z0-9-]+$")
 _DUAL_SYNC_TIMEOUT_SECONDS = 120
@@ -1028,7 +1027,7 @@ class HLSProxyDualMixin:
         name = str(result.get("audio_name") or result["audio_lang"]).replace('"', "'")
         audio_url = str(result["audio_url"]).replace('"', "%22")
         video_url = str(result["video_url"]).replace('"', "%22")
-        video_codec = str(result.get("video_codec") or "avc1.640028")
+        video_codec = result.get("video_codec", "")  # None: unknown, better left out
         audio_codec = str(result.get("audio_codec") or "mp4a.40.2")
         originals = []
         names = {name}
@@ -1048,6 +1047,8 @@ class HLSProxyDualMixin:
         offers = [("dual-audio", common)]
         if len(common) < len(originals):
             offers.insert(0, ("dual-dolby", originals))
+        if video_codec is None:
+            offers = offers[-1:]  # without CODECS nobody could refuse the Dolby tracks
         lines = ["#EXTM3U", "#EXT-X-VERSION:7"]
         for group, tracks in offers:
             lines.append(f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="{group}"{_language_attribute(language)},NAME="{name}",'
@@ -1080,8 +1081,9 @@ class HLSProxyDualMixin:
                 )
         subtitles_attr = f',SUBTITLES="{",".join(groups)}"' if groups else ""
         for group, tracks in offers:
-            codecs = ",".join(dict.fromkeys(filter(None, [video_codec, audio_codec, *(codec for codec, _ in tracks)])))
-            lines += [f'#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{resolution},CODECS="{codecs}",'
+            codecs = ",".join(dict.fromkeys(filter(None, [video_codec or "avc1.640028", audio_codec, *(codec for codec, _ in tracks)])))
+            declared = "" if video_codec is None else f',CODECS="{codecs}"'
+            lines += [f'#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{resolution}{declared},'
                       f'AUDIO="{group}"{subtitles_attr}', video_url]
         lines.append("")
         return "\n".join(lines)
@@ -1507,7 +1509,7 @@ class HLSProxyDualMixin:
             for item in self._original_audio(video_text, video_base, video_url, audio_lang, original_lang, inside)
         ]
         if not video_codec and any(track.kind == PICTURE and track.codec in ("hvc1", "hev1") for track in inside or []):
-            video_codec = _HEVC  # not declared by the source: players would be told H.264
+            video_codec = None  # not declared by the source: neither H.264 nor a guessed profile would be accepted
         result["video_codec"] = video_codec
         result["audio_codec"] = audio_codecs[0] if len(audio_codecs) == 1 else ""
         result["video_url"] = self._dual_video_proxy_url(request, video_url, video, picture if muxed else "")
