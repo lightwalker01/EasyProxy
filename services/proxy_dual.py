@@ -1083,7 +1083,7 @@ class HLSProxyDualMixin:
         for group, tracks in offers:
             codecs = ",".join(dict.fromkeys(filter(None, [video_codec or "avc1.640028", audio_codec, *(codec for codec, _ in tracks)])))
             declared = "" if video_codec is None else f',CODECS="{codecs}"'
-            lines += [f'#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{resolution}{declared},'
+            lines += [f'#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{resolution}{declared}{',VIDEO-RANGE=PQ' if 'L90' in declared else ',VIDEO-RANGE=SDR' if 'L60' in declared else ''},'
                       f'AUDIO="{group}"{subtitles_attr}', video_url]
         lines.append("")
         return "\n".join(lines)

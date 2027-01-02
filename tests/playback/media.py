@@ -42,10 +42,10 @@ class Media:
     def _picture(self, codec: str = "h264") -> pathlib.Path:
         # Apple vuole l'HEVC con il nome "hvc1", e ffmpeg di suo scrive "hev1". Con le immagini B, scritto da ffmpeg in fMP4,
         # Safari non lo apre nemmeno senza EasyProxy: l'esempio di Apple invece sì
-        encoder = ["libx264"] if codec == "h264" else ["libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error:bframes=0"]
+        encoder = ["libx264"] if codec == "h264" else ["libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error:bframes=0" + (":colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:hdr10=1:repeat-headers=0:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400" if codec == "pq" else "")] + (["-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc"] if codec == "pq" else [])
         return self._once("picture" if codec == "h264" else f"picture-{codec}", lambda out: ffmpeg(
             "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=24:d={SECONDS},drawbox=color=white:t=fill:enable='{MARK}'", "-c:v", *encoder, "-preset", "veryfast",
-            "-pix_fmt", "yuv420p", "-g", 96, "-keyint_min", 96, "-sc_threshold", 0, out / "v.mp4")) / "v.mp4"
+            "-pix_fmt", "yuv420p" if codec in ("h264", "hevc") else "yuv420p10le", "-g", 96, "-keyint_min", 96, "-sc_threshold", 0, out / "v.mp4")) / "v.mp4"
 
     def reference(self) -> pathlib.Path:
         """Un solo file con immagini e voce italiana: il sincrono giusto, per tarare la misura."""
@@ -68,7 +68,7 @@ class Media:
             # Il video comincia due immagini dopo lo zero (le immagini B): una voce da sola,
             # e l'HEVC che non le ha, devono fare lo stesso: altrimenti la fonte sarebbe già fuori sincrono
             late = ["-output_ts_offset", f"{clock or (0 if video and picture == "h264" else 2 / 24):.6f}"]
-            ffmpeg(*inputs, *maps, *(["-c:v", "copy"] if video else []), *(["-tag:v", "hvc1"] if picture == "hevc" and video == "fmp4" else []), *audio, "-muxdelay", 0, "-muxpreload", 0, *late,
+            ffmpeg(*inputs, *maps, *(["-c:v", "copy"] if video else []), *(["-tag:v", "hvc1"] if picture != "h264" and video == "fmp4" else []), *audio, "-muxdelay", 0, "-muxpreload", 0, *late,
                    "-f", "hls", "-hls_time", 4,
                    "-hls_playlist_type", "vod", "-hls_list_size", 0, *extra,
                    "-hls_segment_filename", out / f"s%d.{kind}", out / "index.m3u8")

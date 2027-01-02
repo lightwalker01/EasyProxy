@@ -17,6 +17,7 @@ class Case:
     video: str = "fmp4"                 # fmp4 o ts
     picture: str = "h264"               # formato delle immagini: h264 o hevc
     declared: bool = False              # la fonte video dichiara il formato delle immagini
+    line: str = ""
     included: str | None = None         # audio dentro i pezzi del video: voce o voce:formato
     separate: tuple = ()                # audio a parte dichiarati dalla fonte video: (voce, LANGUAGE, NAME)
     italian: str = "aac"                # formato dell'audio italiano
@@ -67,6 +68,11 @@ CASES = (
     Case("hevc-undeclared", picture="hevc", included="eng"),
     Case("hevc-ts", video="ts", picture="hevc", declared=True, included="eng"),
     Case("hevc-ts-undeclared", video="ts", picture="hevc", included="eng"),
+    Case("pq-muto", picture="pq", declared=True, line="hvc1.2.4.L93.B0", separate=(("eng", "en", "English"),), tracks=("ita", "en")),
+    Case("pq-detto-pq", picture="pq", declared=True, line="hvc1.2.4.L90.B0", separate=(("eng", "en", "English"),), tracks=("ita", "en")),
+    Case("pq-detto-sdr", picture="pq", declared=True, line="hvc1.2.4.L60.B0", separate=(("eng", "en", "English"),), tracks=("ita", "en")),
+    Case("dieci-bit", picture="hevc10", declared=True, line="hvc1.2.4.L93.B0", separate=(("eng", "en", "English"),), tracks=("ita", "en")),
+    Case("dieci-detto-pq", picture="hevc10", declared=True, line="hvc1.2.4.L90.B0", separate=(("eng", "en", "English"),), tracks=("ita", "en")),
     # Dolby
     Case("fmp4-eac3", included="eng:eac3"),
     Case("ts-ac3", video="ts", included="eng:ac3", ranges=False),
